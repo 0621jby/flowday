@@ -2,6 +2,7 @@
 import { TimeInput } from "./time-controls";
 import "./calendar.css";
 import { MobileCalendar } from "./mobile-calendar";
+import { ApplyCalendarDay } from "./apply-calendar-day";
 import { isPending } from "@/modules/core/execution";
 import {
   dayAvailability,
@@ -46,6 +47,7 @@ import {
   type CalendarChange,
 } from "@/modules/planning/calendar";
 import { clockTime, type ScheduleResult } from "@/modules/planning/scheduler";
+import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 export type CalendarProps = {
   accountMode?: boolean;
   state: AppState;
@@ -534,6 +536,15 @@ function DesktopCalendar({
       <div className="calendar-tip">
         <GripVertical size={14} />
         <span>点空白时段选择任务，点已有安排可调整时间。</span>
+        <ApplyCalendarDay
+          state={state}
+          source={selected}
+          update={update}
+          onApplied={(count, before) => {
+            setUndo({ before, revision: before.revision + 1 });
+            notify(`已安排 ${count} 项任务`);
+          }}
+        />
       </div>
       {message && (
         <div className="calendar-error" role="alert">
@@ -911,12 +922,9 @@ function DesktopCalendar({
                         />
                       );
                     })}
-                    {state.fixedTimes
-                      ?.filter(
-                        (b) =>
-                          b.date === day &&
-                          b.start < endHour * 60 &&
-                          b.end > startHour * 60,
+                    {fixedTimesForDay(state, day)
+                      .filter(
+                        (b) => b.start < endHour * 60 && b.end > startHour * 60,
                       )
                       .map((b) => (
                         <div

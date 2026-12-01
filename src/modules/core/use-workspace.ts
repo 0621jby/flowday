@@ -1,6 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type AppState, localDate, seedState } from "./model";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type AppState,
+  type Task,
+  localDate,
+  seedState,
+  taskSchema,
+} from "./model";
 import { LocalWorkspaceRepository, STORAGE_KEY } from "./repository";
 import { recordPlanChanges } from "./execution";
 import { validateExecutionData } from "./execution-validation";
@@ -17,6 +23,12 @@ import {
   workspaceDelta,
   type DeltaRequest,
 } from "../cloud/delta";
+import {
+  readTaskDrafts,
+  sendTaskDraft,
+  taskDraftPrefix,
+  withTaskDrafts,
+} from "../cloud/task-outbox";
 
 export function useWorkspace(account?: Account) {
   const [state, setState] = useState<AppState | null>(null);
@@ -33,10 +45,113 @@ export function useWorkspace(account?: Account) {
   const [syncIssue, setSyncIssue] = useState(false);
   const pendingKey = account ? `flowday.pending.${account.id}` : "";
   const current = useRef<AppState | null>(null);
+  const flushingTasks = useRef(false);
+  const [taskDrafts, setTaskDrafts] = useState<Task[]>([]);
+  const displayedState = useMemo(
+    () => state && withTaskDrafts(state, taskDrafts),
+    [state, taskDrafts],
+  );
+  const [taskSyncError, setTaskSyncError] = useState("");
+  const draftPrefix = account ? taskDraftPrefix(account) : "";
   const apply = useCallback((next: AppState) => {
     current.current = next;
     setState(next);
   }, []);
+  const readDrafts = useCallback(() => {
+    if (!draftPrefix) return [];
+    return readTaskDrafts(localStorage, draftPrefix);
+  }, [draftPrefix]);
+  const flushTasks = useCallback(async () => {
+    if (
+      !account ||
+      !current.current ||
+      busy.current ||
+      pendingRef.current ||
+      !navigator.onLine
+    )
+      return;
+    busy.current = true;
+    flushingTasks.current = true;
+    try {
+      const attempted = new Set<string>();
+      let failure = "";
+      let queued = readDrafts();
+      while (navigator.onLine) {
+        const task = queued.find((item) => !attempted.has(item.id));
+        if (!task) break;
+        attempted.add(task.id);
+        try {
+          await sendTaskDraft(account, current.current, task, apply);
+          localStorage.removeItem(draftPrefix + task.id);
+        } catch (e) {
+          failure =
+            e instanceof CloudError
+              ? e.message
+              : "暂时无法确认云端保存，任务已保留在本机。";
+          // Continue past a rejected draft, but stop on connectivity, session or revision errors.
+          if (!(e instanceof CloudError) || ![400, 413, 415].includes(e.status))
+            break;
+        }
+        queued = readDrafts();
+      }
+      if (attempted.size) setTaskDrafts(readDrafts());
+      setTaskSyncError(failure);
+    } catch {
+      setTaskSyncError("无法读取本机的待同步任务，请检查浏览器存储权限。");
+    } finally {
+      flushingTasks.current = false;
+      busy.current = false;
+    }
+  }, [account, apply, draftPrefix, readDrafts]);
+  const queueTask = useCallback(
+    (task: Task) => {
+      if (!draftPrefix || !current.current) return false;
+      try {
+        taskSchema.parse(task);
+        validateExecutionData(
+          withTaskDrafts(current.current, [...readDrafts(), task]),
+        );
+        localStorage.setItem(draftPrefix + task.id, JSON.stringify(task));
+        setTaskDrafts(readDrafts());
+        setError("");
+        void flushTasks();
+        return true;
+      } catch (e) {
+        setError(
+          e instanceof Error && !(e instanceof DOMException)
+            ? e.message
+            : "无法在本机保留待同步任务。请保留输入并检查浏览器存储。",
+        );
+        return false;
+      }
+    },
+    [draftPrefix, flushTasks, readDrafts],
+  );
+  useEffect(() => {
+    if (!draftPrefix) return;
+    const restore = () => {
+      try {
+        setTaskDrafts(readDrafts());
+      } catch {
+        /* No browser storage. */
+      }
+    };
+    const storage = (event: StorageEvent) => {
+      // On another tab's save, keep the visible draft until the next cloud pull
+      // supplies the record in the authoritative workspace.
+      if (event.key?.startsWith(draftPrefix) && event.newValue !== null)
+        restore();
+    };
+    restore();
+    window.addEventListener("storage", storage);
+    window.addEventListener("online", flushTasks);
+    const timer = window.setInterval(flushTasks, 10000);
+    return () => {
+      window.removeEventListener("storage", storage);
+      window.removeEventListener("online", flushTasks);
+      window.clearInterval(timer);
+    };
+  }, [draftPrefix, flushTasks, readDrafts]);
   const remember = useCallback(
     (operation: DeltaRequest | null) => {
       pendingRef.current = operation;
@@ -91,7 +206,10 @@ export function useWorkspace(account?: Account) {
         const next = account
           ? await loadCloud(account)
           : (repo.load() ?? repo.save(seedState(), 0));
-        if (active) apply(next);
+        if (active) {
+          apply(next);
+          void flushTasks();
+        }
       } catch (e) {
         if (active)
           setError(
@@ -125,7 +243,7 @@ export function useWorkspace(account?: Account) {
       active = false;
       window.removeEventListener("storage", sync);
     };
-  }, [account, apply, pendingKey, remember]);
+  }, [account, apply, flushTasks, pendingKey, remember]);
   useEffect(() => {
     if (!account) return;
     let active = true,
@@ -142,7 +260,6 @@ export function useWorkspace(account?: Account) {
       )
         return;
       const base = current.current;
-      if (!base) return;
       running = true;
       try {
         const next = await loadCloud(account!);
@@ -152,10 +269,25 @@ export function useWorkspace(account?: Account) {
           !busy.current &&
           !pendingRef.current &&
           current.current === base &&
-          (next.revision > base.revision || lastDay !== localDate())
+          (!base || next.revision >= base.revision)
         ) {
-          lastDay = localDate();
-          apply(next);
+          if (
+            !base ||
+            next.revision > base.revision ||
+            lastDay !== localDate()
+          ) {
+            lastDay = localDate();
+            apply(next);
+          }
+          try {
+            setTaskDrafts(readDrafts());
+          } catch {
+            /* Keep current draft visibility. */
+          }
+          if (!base) {
+            setError("");
+            void flushTasks();
+          }
         }
       } catch {
         if (active) setSyncIssue(true);
@@ -174,10 +306,10 @@ export function useWorkspace(account?: Account) {
       window.removeEventListener("online", synchronize);
       document.removeEventListener("visibilitychange", synchronize);
     };
-  }, [account, apply]);
+  }, [account, apply, draftPrefix, flushTasks, readDrafts]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (busy.current || pendingRef.current) {
+      if ((busy.current && !flushingTasks.current) || pendingRef.current) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -374,7 +506,12 @@ export function useWorkspace(account?: Account) {
     [account, apply],
   );
   return {
-    state,
+    state: displayedState,
+    confirmedState: state,
+    taskDrafts,
+    taskSyncError,
+    queueTask,
+    flushTasks,
     update,
     error,
     setError,

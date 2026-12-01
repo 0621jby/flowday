@@ -57,4 +57,24 @@ describe("task list priority order", () => {
       "done-low",
     ]);
   });
+  it("orders by the earlier planned date or deadline, then priority, with undated tasks last among pending", () => {
+    const tasks = [
+      { ...task("undated", "high"), date: "" },
+      { ...task("today-low", "low"), date: "2026-12-01" },
+      {
+        ...task("deadline", "medium"),
+        date: "2026-12-03",
+        execution: { dueDate: "2026-11-30" },
+      },
+      { ...task("today-high", "high"), date: "2026-12-01" },
+      { ...task("completed", "high", "done"), date: "2026-11-28" },
+    ];
+    expect(orderTasks(tasks, "time").map((t) => t.id)).toEqual([
+      "deadline",
+      "today-high",
+      "today-low",
+      "undated",
+      "completed",
+    ]);
+  });
 });

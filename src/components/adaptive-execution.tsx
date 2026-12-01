@@ -8,6 +8,7 @@ import {
 } from "@/modules/cloud/client";
 import { HistoryList } from "./saas-controls";
 import { AiCoachPanel } from "./ai-coach";
+import { FixedTimeSettings } from "./fixed-time-settings";
 import {
   executionCommand,
   growthDefaults,
@@ -24,7 +25,7 @@ import {
 } from "@/modules/core/growth";
 import {
   localDate,
-  uid,
+  minutesPerDay,
   type AppState,
   type ExecutionEntry,
   type Task,
@@ -929,6 +930,12 @@ export function GrowthPreferences({
               setMessage("结束时间应晚于开始时间。");
               return;
             }
+            if (capacity > end - start) {
+              setMessage(
+                `当天可用分钟不能超过所选时段的 ${end - start} 分钟。`,
+              );
+              return;
+            }
             save((s) => ({
               ...s,
               availability: [
@@ -962,7 +969,7 @@ export function GrowthPreferences({
                 name="capacity"
                 type="number"
                 min={0}
-                max={720}
+                max={minutesPerDay}
                 required
                 defaultValue={day.capacity}
               />
@@ -990,70 +997,11 @@ export function GrowthPreferences({
             )}
           </div>
         </form>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = new FormData(e.currentTarget);
-            const title = String(form.get("fixedTitle")).trim();
-            const start = toMinute(String(form.get("fixedStart")));
-            const end = toMinute(String(form.get("fixedEnd")));
-            if (!title || end <= start) {
-              setMessage("请输入名称和有效的固定时间。");
-              return;
-            }
-            save((s) => ({
-              ...s,
-              fixedTimes: [
-                ...(s.fixedTimes ?? []),
-                { id: uid(), title, date, start, end },
-              ],
-            }));
-          }}
-        >
-          <div className="form-grid">
-            <label className="field">
-              固定日程名称
-              <input
-                name="fixedTitle"
-                required
-                maxLength={100}
-                placeholder="例如：午休或会议"
-              />
-            </label>
-            <label className="field">
-              固定开始
-              <TimeInput name="fixedStart" required />
-            </label>
-            <label className="field">
-              固定结束
-              <TimeInput name="fixedEnd" required />
-            </label>
-          </div>
-          <button className="button secondary" type="submit">
-            添加固定日程
-          </button>
-        </form>
-        <ul>
-          {state.fixedTimes
-            ?.filter((b) => b.date === date)
-            .map((b) => (
-              <li key={b.id}>
-                {b.title} · {clockTime(b.start)}–{clockTime(b.end)}{" "}
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() =>
-                    save((s) => ({
-                      ...s,
-                      fixedTimes: s.fixedTimes?.filter((t) => t.id !== b.id),
-                    }))
-                  }
-                >
-                  移除
-                </button>
-              </li>
-            ))}
-        </ul>
+        <FixedTimeSettings
+          date={date}
+          entries={state.fixedTimes ?? []}
+          update={update}
+        />
       </details>
       {message && <p role="status">{message}</p>}
     </section>

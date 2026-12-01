@@ -15,14 +15,15 @@ import {
   Search,
   X,
 } from "lucide-react";
-import {
-  blockKey,
-  localDate,
-  type AppState,
-  type Task,
-} from "@/modules/core/model";
-import { isPending } from "@/modules/core/execution";
+import { blockKey, localDate, type AppState } from "@/modules/core/model";
 import { dayAvailability } from "@/modules/planning/availability";
+import { fixedTimesForDay } from "@/modules/planning/fixed-times";
+import {
+  mobileTaskPool,
+  mobileTaskScope,
+  type MobileTaskOption,
+  type MobileTaskScope,
+} from "@/modules/planning/mobile-task-pool";
 import {
   addDays,
   applyCalendarChange,
@@ -35,6 +36,7 @@ import {
 } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { TimeInput } from "./time-controls";
+import { ApplyCalendarDay } from "./apply-calendar-day";
 import type { CalendarProps } from "./planning-calendar";
 
 type Block = AppState["blocks"][number];
@@ -42,6 +44,7 @@ type Draft = {
   taskId: string;
   blockId: string;
   adding: boolean;
+  rescheduling?: boolean;
   dragged?: boolean;
   date: string;
   start: number;
@@ -51,6 +54,7 @@ type Draft = {
 
 const hourHeight = 64;
 const priority = { high: "高优先级", medium: "中优先级", low: "低优先级" };
+const scopes = { day: "日", week: "周", all: "全部" } as const;
 const fromTime = (value: string, empty: number) => {
   if (!value) return empty;
   const [hour, minute] = value.split(":").map(Number);
@@ -70,7 +74,8 @@ export function MobileCalendar({
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
   const [date, setDate] = useState(today);
-  const [scope, setScope] = useState<"day" | "week">("week");
+  const [scope, setScope] = useState<MobileTaskScope>("week");
+  const [goalFilter, setGoalFilter] = useState("");
   const [page, setPage] = useState(0);
   const [dropMinute, setDropMinute] = useState<number | null>(null);
   const laneRef = useRef<HTMLDivElement>(null);
@@ -116,27 +121,10 @@ export function MobileCalendar({
     if (!draft && modal?.open) modal.close();
   }, [draft]);
 
-  const totals = new Map<string, number>();
-  const parents = new Set(
-    state.tasks.flatMap((task) =>
-      task.execution?.parentId ? [task.execution.parentId] : [],
-    ),
-  );
-  for (const block of state.blocks)
-    totals.set(
-      block.taskId,
-      (totals.get(block.taskId) ?? 0) + block.end - block.start,
-    );
-  const minutesLeft = (task: Task) =>
-    Math.max(0, task.minutes - (totals.get(task.id) ?? 0));
-  const available = state.tasks.filter(
-    (task) =>
-      isPending(task) &&
-      task.id !== state.session?.taskId &&
-      !parents.has(task.id) &&
-      minutesLeft(task) > 0,
-  );
-  const selected = available.find((task) => task.id === selectedId);
+  const available = mobileTaskPool(state, now);
+  const selected = available.find(({ task }) => task.id === selectedId);
+  const goalIds = new Set(available.map(({ task }) => task.goalId));
+  const goals = state.goals.filter((goal) => goalIds.has(goal.id));
   const editedTask = state.tasks.find((task) => task.id === draft?.taskId);
   const editedBlock =
     draft && !draft.adding
@@ -146,7 +134,7 @@ export function MobileCalendar({
         )
       : undefined;
   const blocks = state.blocks.filter((block) => block.date === date);
-  const fixed = (state.fixedTimes ?? []).filter((block) => block.date === date);
+  const fixed = fixedTimesForDay(state, date);
   const availability = dayAvailability(state, date);
   const rangeStart = Math.min(
     availability.start,
@@ -188,22 +176,13 @@ export function MobileCalendar({
     return gaps;
   });
 
-  const calendarWeek = weekDays(date);
-  const matches = available.filter((task) => {
-    const dates = [
-      task.date,
-      task.execution?.dueDate,
-      ...state.blocks.filter((b) => b.taskId === task.id).map((b) => b.date),
-    ].filter(Boolean);
-    const visible =
-      scope === "day"
-        ? dates.includes(date)
-        : !dates.length ||
-          dates.some((day) => calendarWeek.some((d) => d === day));
-    return (
-      visible && task.title.toLowerCase().includes(query.trim().toLowerCase())
-    );
-  });
+  const goal = goals.find((item) => item.id === goalFilter);
+  const search = query.trim().toLowerCase();
+  const matches = mobileTaskScope(available, scope, date, today).filter(
+    ({ task }) =>
+      (scope !== "all" || !goal || task.goalId === goal.id) &&
+      task.title.toLowerCase().includes(search),
+  );
   const lastPage = Math.max(0, Math.ceil(matches.length / 3) - 1);
   const currentPage = Math.min(page, lastPage);
   function setDay(day: string) {
@@ -279,28 +258,31 @@ export function MobileCalendar({
         ? null
         : targetAt(event.clientX, event.clientY);
     if (selected && start !== null)
-      requestAnimationFrame(() =>
-        openDraft(selected, start, gapEnd(start), undefined, true),
-      );
+      requestAnimationFrame(() => planTask(selected, start, true));
   }
-  function openDraft(
-    task: Task,
-    start: number,
-    maxEnd: number,
-    block?: Block,
-    dragged = false,
-  ) {
+  function editBlock(block: Block) {
     setError("");
     setDraft({
-      taskId: task.id,
-      blockId: block ? blockKey(block) : crypto.randomUUID(),
-      adding: !block,
+      taskId: block.taskId,
+      blockId: blockKey(block),
+      adding: false,
+      date,
+      start: block.start,
+      duration: block.end - block.start,
+      revision: state.revision,
+    });
+  }
+  function planTask(option: MobileTaskOption, start: number, dragged = false) {
+    setError("");
+    setDraft({
+      taskId: option.task.id,
+      blockId: option.toMove ? blockKey(option.toMove) : crypto.randomUUID(),
+      adding: !option.toMove,
+      rescheduling: !!option.toMove,
       dragged,
       date,
       start,
-      duration: block
-        ? block.end - block.start
-        : Math.min(480, Math.max(5, minutesLeft(task)), maxEnd - start),
+      duration: Math.min(480, option.minutes, gapEnd(start) - start),
       revision: state.revision,
     });
   }
@@ -348,14 +330,17 @@ export function MobileCalendar({
         );
         return;
       }
-      setUndo({ before: state, revision: state.revision + 1 });
+      setUndo(
+        draft.rescheduling
+          ? null
+          : { before: state, revision: state.revision + 1 },
+      );
       setDate(draft.date);
       setDraft(null);
       if (
         draft.adding &&
         selectedId === draft.taskId &&
-        editedTask &&
-        draft.duration >= minutesLeft(editedTask)
+        draft.duration >= (selected?.minutes ?? Infinity)
       )
         setSelectedId("");
       notify(
@@ -473,6 +458,15 @@ export function MobileCalendar({
           );
         })}
       </div>
+      <ApplyCalendarDay
+        state={state}
+        source={date}
+        update={update}
+        onApplied={(count, before) => {
+          setUndo({ before, revision: before.revision + 1 });
+          notify(`已安排 ${count} 项任务`);
+        }}
+      />
       {undo && (
         <button
           className="text-button"
@@ -584,7 +578,7 @@ export function MobileCalendar({
                           ) *
                             5,
                       );
-                      openDraft(selected, clicked, gapEnd(clicked));
+                      planTask(selected, clicked);
                     }}
                   />
                 ))}
@@ -623,9 +617,7 @@ export function MobileCalendar({
                       height: pos(block.end) - pos(block.start),
                     }}
                     aria-label={`${task.title}，${clockTime(block.start)}–${clockTime(block.end)}`}
-                    onClick={() =>
-                      openDraft(task, block.start, block.end, block)
-                    }
+                    onClick={() => editBlock(block)}
                   >
                     {block.locked && <LockKeyhole size={13} />}{" "}
                     <strong>{task.title}</strong>
@@ -647,8 +639,20 @@ export function MobileCalendar({
           <h2>待安排任务</h2>
           {selected && (
             <div className="mobile-pinned-task">
-              <strong>{selected.title}</strong>
-              <span role="status">剩余 {minutesLeft(selected)} 分</span>
+              <strong>{selected.task.title}</strong>
+              <span role="status">
+                {selected.toMove ? "待重排" : "剩余"} {selected.minutes} 分
+              </span>
+              {selected.task.execution?.dueDate &&
+                selected.task.execution.dueDate < date && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onEditTask(selected.task)}
+                  >
+                    已过截止日 · 修改
+                  </button>
+                )}
               <div className="mobile-pinned-actions">
                 <button
                   type="button"
@@ -679,27 +683,38 @@ export function MobileCalendar({
             role="group"
             aria-label="任务范围"
           >
-            <button
-              type="button"
-              aria-pressed={scope === "day"}
-              onClick={() => {
-                setScope("day");
-                setPage(0);
-              }}
-            >
-              日
-            </button>
-            <button
-              type="button"
-              aria-pressed={scope === "week"}
-              onClick={() => {
-                setScope("week");
-                setPage(0);
-              }}
-            >
-              周
-            </button>
+            {(["day", "week", "all"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={scope === option}
+                onClick={() => {
+                  setScope(option);
+                  setPage(0);
+                }}
+              >
+                {scopes[option]}
+              </button>
+            ))}
           </div>
+          {scope === "all" && goals.length > 0 && (
+            <select
+              className="mobile-rail-goal"
+              aria-label="按目标筛选任务"
+              value={goal?.id ?? ""}
+              onChange={(e) => {
+                setGoalFilter(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">所有目标</option>
+              {goals.map((item) => (
+                <option value={item.id} key={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </select>
+          )}
           <label className="mobile-rail-search">
             <Search size={12} />
             <input
@@ -713,20 +728,23 @@ export function MobileCalendar({
             />
           </label>
           <div className="mobile-rail-list">
-            {matches.slice(currentPage * 3, currentPage * 3 + 3).map((task) => (
-              <button
-                type="button"
-                key={task.id}
-                aria-pressed={selectedId === task.id}
-                onClick={() => setSelectedId(task.id)}
-              >
-                <strong>{task.title}</strong>
-                <small>
-                  {priority[task.priority]} · 剩 {minutesLeft(task)} 分
-                </small>
-              </button>
-            ))}
-            {!matches.length && <p>暂无任务</p>}
+            {matches
+              .slice(currentPage * 3, currentPage * 3 + 3)
+              .map(({ task, minutes, toMove }) => (
+                <button
+                  type="button"
+                  key={task.id}
+                  aria-pressed={selectedId === task.id}
+                  onClick={() => setSelectedId(task.id)}
+                >
+                  <strong>{task.title}</strong>
+                  <small>
+                    {priority[task.priority]} · {toMove ? "重排" : "剩"}{" "}
+                    {minutes} 分
+                  </small>
+                </button>
+              ))}
+            {!matches.length && <p>暂无待安排任务</p>}
           </div>
           {lastPage > 0 && (
             <div className="mobile-rail-page">
@@ -950,7 +968,11 @@ export function MobileCalendar({
                     }
                   }}
                 >
-                  {busy ? "保存中…" : "确认安排"}
+                  {busy
+                    ? "保存中…"
+                    : draft.rescheduling
+                      ? "确认重排"
+                      : "确认安排"}
                 </button>
               )}
               {editedBlock && (

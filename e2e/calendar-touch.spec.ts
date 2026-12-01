@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { seedState } from "../src/modules/core/model";
+import { seedState, type AppState } from "../src/modules/core/model";
 
 const title = "120 分钟的项目任务";
-async function prepare(page: Page) {
+async function prepare(page: Page, customize?: (state: AppState) => void) {
   await page.clock.setFixedTime(new Date("2026-11-26T08:00:00+08:00"));
   const state = seedState();
   state.tasks[0] = {
@@ -12,6 +12,7 @@ async function prepare(page: Page) {
     date: "2026-11-26",
   };
   state.settings.dayEnd = 20;
+  customize?.(state);
   await page.addInitScript((seed) => {
     if (!localStorage.getItem("flowday.workspace.v1"))
       localStorage.setItem("flowday.workspace.v1", JSON.stringify(seed));
@@ -136,6 +137,171 @@ test.describe("mobile calendar", () => {
     ).toBeVisible();
   });
 
+  test("the day rail carries unfinished tasks forward and the full pool filters by goal", async ({
+    page,
+  }) => {
+    const deferred = "昨天没有排时间的任务";
+    const missed = "错过的旧预约";
+    const nextWeek = "下周的英语练习";
+    await prepare(page, (state) => {
+      state.goals[0].title = "英语";
+      state.tasks = [
+        {
+          ...state.tasks[0],
+          id: "carry",
+          title: deferred,
+          date: "2026-11-25",
+          minutes: 30,
+        },
+        {
+          ...state.tasks[0],
+          id: "missed",
+          title: missed,
+          date: "2026-11-22",
+          minutes: 30,
+        },
+        {
+          ...state.tasks[0],
+          id: "later",
+          title: nextWeek,
+          date: "2026-12-01",
+          minutes: 30,
+        },
+        {
+          ...state.tasks[0],
+          id: "unrelated",
+          title: "另一个目标的任务",
+          date: "",
+          goalId: state.goals[1].id,
+        },
+      ];
+      state.blocks = [
+        {
+          id: "missed-block",
+          taskId: "missed",
+          date: "2026-11-22",
+          start: 540,
+          end: 570,
+        },
+      ];
+    });
+    await page
+      .getByRole("navigation", { name: "移动导航" })
+      .getByRole("button", { name: "计划日历" })
+      .tap();
+    const rail = page.getByRole("complementary", { name: "待安排任务" });
+    await rail.getByRole("button", { name: "日", exact: true }).tap();
+    await expect(
+      rail.getByRole("button", { name: new RegExp(deferred) }),
+    ).toBeVisible();
+    await rail.getByRole("button", { name: new RegExp(missed) }).tap();
+    const dialog = await openTime(page, "2026-11-26", "09:00");
+    await dialog.getByRole("button", { name: "确认重排" }).tap();
+    await expect(
+      page.locator(".mobile-segment").filter({ hasText: missed }),
+    ).toContainText("09:00–09:30");
+    const saved = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("flowday.workspace.v1")!),
+    );
+    expect(saved.blocks).toHaveLength(1);
+    expect(saved.blocks[0]).toMatchObject({
+      id: "missed-block",
+      taskId: "missed",
+      date: "2026-11-26",
+    });
+    await rail.getByRole("button", { name: "全部", exact: true }).tap();
+    await rail.getByLabel("按目标筛选任务").selectOption({ label: "英语" });
+    await expect(
+      rail.getByRole("button", { name: new RegExp(deferred) }),
+    ).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: new RegExp(nextWeek) }),
+    ).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: /另一个目标的任务/ }),
+    ).toHaveCount(0);
+  });
+
+  test("applies one day's arrangement to two dates after editing the preview", async ({
+    page,
+  }) => {
+    await prepare(page, (state) => {
+      const task = state.tasks[0];
+      state.tasks = [
+        task,
+        {
+          ...task,
+          id: "next-a",
+          title: "周五项目任务",
+          minutes: 45,
+          date: "2026-11-27",
+        },
+        {
+          ...task,
+          id: "next-b",
+          title: "周六项目任务",
+          minutes: 45,
+          date: "2026-11-28",
+        },
+      ];
+      state.blocks = [
+        { taskId: task.id, date: "2026-11-26", start: 540, end: 600 },
+      ];
+      state.fixedTimes = [
+        {
+          id: "fixed",
+          title: "固定课程",
+          date: "2026-11-27",
+          start: 540,
+          end: 600,
+        },
+      ];
+    });
+    await page
+      .getByRole("navigation", { name: "移动导航" })
+      .getByRole("button", { name: "计划日历" })
+      .tap();
+    await page.getByRole("button", { name: "套用到其他日期" }).tap();
+    const dialog = page.getByRole("dialog", { name: "套用日历安排" });
+    await dialog.getByRole("button", { name: "2026-11-27", exact: true }).tap();
+    await dialog.getByRole("button", { name: "2026-11-28", exact: true }).tap();
+    await dialog.getByRole("button", { name: "预览 2 天安排" }).tap();
+    await expect(dialog.getByText(/与固定时段「固定课程」冲突/)).toBeVisible();
+    await dialog.getByLabel(/2026-11-27.*开始时间/).fill("10:00");
+    await expect(dialog.getByText(/与固定时段「固定课程」冲突/)).toHaveCount(0);
+    const readBlocks = () =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem("flowday.workspace.v1")!).blocks,
+      );
+    expect(await readBlocks()).toHaveLength(1);
+    await dialog.getByRole("button", { name: "确认安排 2 项" }).tap();
+    await expect(dialog).toBeHidden();
+    expect(await readBlocks()).toEqual([
+      expect.objectContaining({
+        taskId: "t1",
+        date: "2026-11-26",
+        start: 540,
+        end: 600,
+      }),
+      expect.objectContaining({
+        taskId: "next-a",
+        date: "2026-11-27",
+        start: 600,
+        end: 660,
+      }),
+      expect.objectContaining({
+        taskId: "next-b",
+        date: "2026-11-28",
+        start: 540,
+        end: 600,
+      }),
+    ]);
+    await day(page, "2026-11-28").tap();
+    await expect(
+      page.locator(".mobile-segment").filter({ hasText: "周六项目任务" }),
+    ).toContainText("09:00–10:00");
+  });
+
   test("the selected task stays visible during page scroll and its handle drops on the left timeline", async ({
     page,
     context,
@@ -197,6 +363,47 @@ test.describe("mobile calendar", () => {
     await expect(
       page.locator(".mobile-segment").filter({ hasText: title }),
     ).toContainText("15:00–17:00");
+  });
+
+  test("task sorting switches between calendar time and priority, and settings accept a 15-hour window", async ({
+    page,
+  }) => {
+    await prepare(page, (state) => {
+      state.tasks = [
+        {
+          ...state.tasks[0],
+          id: "later",
+          title: "优先级较高的任务",
+          priority: "high",
+          date: "2026-11-28",
+        },
+        {
+          ...state.tasks[0],
+          id: "earlier",
+          title: "日期在前的任务",
+          priority: "low",
+          date: "2026-11-26",
+        },
+      ];
+    });
+    const nav = page.getByRole("navigation", { name: "移动导航" });
+    await nav.getByRole("button", { name: "所有任务" }).tap();
+    const firstTask = page.locator(".task-row").first();
+    await expect(firstTask).toContainText("日期在前的任务");
+    await page.getByLabel("任务排序").selectOption("priority");
+    await expect(firstTask).toContainText("优先级较高的任务");
+
+    await nav.getByRole("button", { name: "设置" }).tap();
+    await page.getByLabel("默认开始").selectOption("8");
+    await page.getByLabel("默认结束").selectOption("23");
+    await page.getByLabel("每日可用分钟").fill("901");
+    await page.getByRole("button", { name: "保存偏好" }).tap();
+    await expect(page.getByText(/不能超过所选时段的 900 分钟/)).toBeVisible();
+    await page.getByLabel("每日可用分钟").fill("900");
+    await page.getByRole("button", { name: "保存偏好" }).tap();
+    await page.reload();
+    await nav.getByRole("button", { name: "设置" }).tap();
+    await expect(page.getByLabel("每日可用分钟")).toHaveValue("900");
   });
 });
 

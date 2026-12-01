@@ -55,6 +55,86 @@
   margin: 0 0 18px;
   line-height: 1.9;
 }
+.calendar-apply-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-inline-start: auto;
+}
+.mobile-calendar > .calendar-apply-entry {
+  display: flex;
+  margin-block: 4px;
+}
+.calendar-picker.calendar-apply-dialog {
+  width: min(560px, calc(100% - 24px));
+  max-height: min(84dvh, 780px);
+  overflow-y: auto;
+}
+.calendar-apply-content,
+.calendar-apply-day {
+  display: grid;
+  gap: 10px;
+}
+.calendar-apply-content h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.calendar-apply-dates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.calendar-apply-dates button {
+  display: grid;
+  gap: 2px;
+  border-radius: 7px;
+  min-height: 44px;
+  padding: 5px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-size: 12px;
+}
+.calendar-apply-dates button[aria-pressed="true"] {
+  background: var(--green-dark);
+  color: #fff;
+}
+.calendar-apply-custom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.calendar-apply-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.calendar-apply-row input,
+.calendar-apply-custom input,
+.calendar-apply-row select {
+  min-height: 36px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px;
+  font: inherit;
+}
+.calendar-apply-row select,
+.calendar-apply-row p {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.calendar-apply-row p {
+  margin: 0;
+  color: #805023;
+}
 .calendar-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 245px;
@@ -1118,6 +1198,17 @@
 .mobile-rail-filters button[aria-pressed="true"] {
   background: #285941;
   color: white;
+}
+.mobile-rail-goal {
+  width: 100%;
+  min-height: 32px;
+  margin-bottom: 5px;
+  padding: 0 4px;
+  border: 1px solid #dce6d8;
+  border-radius: 6px;
+  background: var(--surface);
+  color: #415e49;
+  font-size: 0.7rem;
 }
 .mobile-rail-search {
   display: flex;

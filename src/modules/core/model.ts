@@ -1,4 +1,5 @@
 import { z } from "zod";
+export const minutesPerDay = 24 * 60;
 export const strokeSchema = z.object({
   color: z.enum(["#467d5d", "#b78160", "#657da5", "#b89b40", "#454b45"]),
   size: z.union([z.literal(2), z.literal(5), z.literal(9)]),
@@ -61,15 +62,46 @@ export const availabilitySchema = z.object({
   date: z.string(),
   start: z.number().int().min(0).max(1439),
   end: z.number().int().min(1).max(1440),
-  capacity: z.number().int().min(0).max(720),
+  capacity: z.number().int().min(0).max(minutesPerDay),
 });
-export const fixedTimeSchema = z.object({
-  id: z.string().min(1).max(128),
-  title: z.string().trim().min(1).max(100),
-  date: z.string(),
-  start: z.number().int().min(0).max(1439),
-  end: z.number().int().min(1).max(1440),
-});
+export const fixedTimeSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    title: z.string().trim().min(1).max(100),
+    date: z.iso.date(),
+    start: z.number().int().min(0).max(1439),
+    end: z.number().int().min(1).max(1440),
+    repeat: z
+      .discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("dates"),
+          dates: z.array(z.iso.date()).min(2).max(90),
+        }),
+        z.object({
+          kind: z.literal("weekly"),
+          weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+          until: z.iso.date().optional(),
+        }),
+      ])
+      .optional(),
+  })
+  .superRefine(({ start, end, date, repeat }, ctx) => {
+    if (end <= start)
+      ctx.addIssue({ code: "custom", message: "结束时间应晚于开始时间。" });
+    if (
+      repeat?.kind === "dates" &&
+      (new Set(repeat.dates).size !== repeat.dates.length ||
+        date !== [...repeat.dates].sort()[0])
+    )
+      ctx.addIssue({ code: "custom", message: "请选择不同的日期。" });
+    if (
+      repeat?.kind === "weekly" &&
+      (new Set(repeat.weekdays).size !== repeat.weekdays.length ||
+        (repeat.until && repeat.until < date))
+    )
+      ctx.addIssue({ code: "custom", message: "重复星期或结束日期无效。" });
+  });
+export type FixedTime = z.infer<typeof fixedTimeSchema>;
 export const taskSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(200),
@@ -130,7 +162,7 @@ export const stateSchema = z.object({
     bufferPercent: z.number().int().min(0).max(50).multipleOf(5).optional(),
     dayStart: z.number().int().min(0).max(23),
     dayEnd: z.number().int().min(1).max(24),
-    capacity: z.number().int().min(30).max(720),
+    capacity: z.number().int().min(30).max(minutesPerDay),
     onboardingComplete: z.boolean().optional(),
     aiEnabled: z.boolean().optional(),
     growth: z

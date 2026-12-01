@@ -10,7 +10,13 @@ import {
   type UpdateWorkspace,
 } from "@/modules/cloud/client";
 import { growthDefaults } from "@/modules/core/execution";
-import { localDate, uid, type AppState, type Task } from "@/modules/core/model";
+import {
+  localDate,
+  minutesPerDay,
+  uid,
+  type AppState,
+  type Task,
+} from "@/modules/core/model";
 import { adaptivePlan, confirmAdaptive } from "@/modules/planning/adaptive";
 import { clockTime } from "@/modules/planning/scheduler";
 import "./cloud.css";
@@ -397,6 +403,12 @@ export function FirstRun({
               setMessage("结束时间应晚于开始时间。");
               return;
             }
+            if (capacity > (end - start) * 60) {
+              setMessage(
+                `每天可用分钟不能超过所选时段的 ${(end - start) * 60} 分钟。`,
+              );
+              return;
+            }
             setMessage("");
             setStep(1);
           }}
@@ -407,7 +419,7 @@ export function FirstRun({
               <input
                 type="number"
                 min={30}
-                max={720}
+                max={minutesPerDay}
                 required
                 value={capacity}
                 onChange={(e) => setCapacity(+e.target.value)}

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { seedState, stateSchema } from "../src/modules/core/model";
+import {
+  fixedTimeSchema,
+  seedState,
+  stateSchema,
+} from "../src/modules/core/model";
+import { fixedTimesForDay } from "../src/modules/planning/fixed-times";
 import {
   addDays,
   weekDays,
@@ -25,6 +30,74 @@ function placed() {
   );
 }
 describe("calendar commands", () => {
+  it("applies selected dates and weekly rules without generating future records", () => {
+    const state = initial();
+    const shared = { date, start: 540, end: 600 };
+    state.fixedTimes = [
+      fixedTimeSchema.parse({
+        ...shared,
+        id: "selected",
+        title: "多天会议",
+        repeat: {
+          kind: "dates",
+          dates: [date, "2026-11-25"],
+        },
+      }),
+      fixedTimeSchema.parse({
+        ...shared,
+        id: "weekly",
+        title: "长期会议",
+        repeat: {
+          kind: "weekly",
+          weekdays: [5],
+        },
+      }),
+      fixedTimeSchema.parse({
+        ...shared,
+        id: "bounded",
+        title: "短期安排",
+        repeat: {
+          kind: "weekly",
+          weekdays: [5],
+          until: "2026-11-27",
+        },
+      }),
+    ];
+    expect(fixedTimesForDay(state, "2026-11-13")).toEqual([]);
+    expect(
+      fixedTimesForDay(state, "2026-11-25").map((block) => block.id),
+    ).toEqual(["selected"]);
+    expect(
+      fixedTimesForDay(state, "2026-11-27").map((block) => block.id),
+    ).toEqual(["weekly", "bounded"]);
+    expect(
+      fixedTimesForDay(state, "2027-03-05").map((block) => block.id),
+    ).toEqual(["weekly"]);
+    expect(fixedTimesForDay(state, "2027-03-06")).toEqual([]);
+  });
+  it("reserves repeated fixed times in manual and automatic scheduling", () => {
+    const state = initial();
+    state.fixedTimes = [
+      {
+        id: "weekly",
+        title: "固定会议",
+        date: "2026-11-13",
+        start: 540,
+        end: 600,
+        repeat: { kind: "weekly", weekdays: [5] },
+      },
+    ];
+    expect(() =>
+      applyCalendarChange(
+        state,
+        { type: "schedule", taskId: "t1", date, start: 540, end: 600 },
+        now,
+      ),
+    ).toThrow(/固定会议/);
+    const preview = fillDay(state, date, now);
+    expect(preview.blocks.length).toBeGreaterThan(0);
+    expect(preview.blocks.every((block) => block.start >= 600)).toBe(true);
+  });
   it("handles month/year/leap boundaries without UTC date drift", () => {
     expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");

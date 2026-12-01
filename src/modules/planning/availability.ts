@@ -1,4 +1,5 @@
 import { localDate, type AppState } from "../core/model";
+import { fixedTimesForDay } from "./fixed-times";
 
 export function dayAvailability(state: AppState, date: string) {
   return (
@@ -22,9 +23,7 @@ export function availableMinutes(
       : window.start;
   let used = 0;
   let end = start;
-  const busy = (state.fixedTimes ?? [])
-    .filter((b) => b.date === date)
-    .sort((a, b) => a.start - b.start);
+  const busy = fixedTimesForDay(state, date).sort((a, b) => a.start - b.start);
   for (const block of busy) {
     const from = Math.max(end, block.start, start);
     const to = Math.min(window.end, block.end);

@@ -9,6 +9,7 @@ import {
 } from "./availability";
 import { addDays, applyCalendarChange, parseDay } from "./calendar";
 import { clockTime } from "./scheduler";
+import { fixedTimesForDay } from "./fixed-times";
 
 export type AdaptiveOptions = {
   horizon: 1 | 3 | 7 | 14;
@@ -143,9 +144,8 @@ export function adaptivePlan(
   const conflicts = state.blocks.flatMap((block) => {
     if (block.date < today || block.date > last) return [];
     const day = dayAvailability(state, block.date);
-    const conflicting = (state.fixedTimes ?? []).find(
-      (b) =>
-        b.date === block.date && block.start < b.end && b.start < block.end,
+    const conflicting = fixedTimesForDay(state, block.date).find(
+      (b) => block.start < b.end && b.start < block.end,
     );
     const task = state.tasks.find((t) => t.id === block.taskId);
     const reason = conflicting
@@ -295,9 +295,10 @@ export function adaptivePlan(
         ...dependencyBlocks.map((b) => (b?.date === date ? b.end + 5 : 0)),
       );
       const window = dayAvailability(working, date);
-      const busy = [...working.blocks, ...(working.fixedTimes ?? [])].filter(
-        (b) => b.date === date,
-      );
+      const busy = [
+        ...working.blocks.filter((b) => b.date === date),
+        ...fixedTimesForDay(working, date),
+      ];
       const reserved = working.blocks
         .filter((b) => b.date === date)
         .reduce((sum, b) => sum + b.end - b.start, 0);

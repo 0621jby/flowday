@@ -72,12 +72,13 @@ import { type Account } from "@/modules/cloud/client";
 import "./cloud.css";
 import { useWorkspace } from "@/modules/core/use-workspace";
 import { removeGoal } from "@/modules/core/goals";
-import { orderTasks } from "@/modules/core/task-order";
+import { orderTasks, type TaskOrder } from "@/modules/core/task-order";
 import {
   type AppState,
   type Task,
   type Goal,
   localDate,
+  minutesPerDay,
   uid,
 } from "@/modules/core/model";
 import { PlanningCalendar } from "@/components/planning-calendar";
@@ -194,11 +195,16 @@ function Modal({
 export function Workspace({ account }: { account?: Account }) {
   const {
     state,
+    confirmedState,
     update,
     error,
     setError,
     ready,
     saving,
+    taskDrafts,
+    taskSyncError,
+    queueTask,
+    flushTasks,
     refresh,
     importLocal,
     pending,
@@ -244,6 +250,7 @@ export function Workspace({ account }: { account?: Account }) {
     };
   }, [account, view, state?.revision]);
   const [filter, setFilter] = useState("all");
+  const [taskOrder, setTaskOrder] = useState<TaskOrder>("time");
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<Task | "new" | null>(null);
   const [newTaskDate, setNewTaskDate] = useState(localDate());
@@ -330,6 +337,21 @@ export function Workspace({ account }: { account?: Account }) {
       </main>
     );
   const orderedTasks = orderTasks(state.tasks);
+  const visibleTasks =
+    view === "tasks"
+      ? orderTasks(
+          state.tasks.filter(
+            (task) =>
+              (filter === "all" ||
+                (filter === "todo"
+                  ? isPending(task)
+                  : task.status === filter)) &&
+              (!goalFilter || task.goalId === goalFilter) &&
+              task.title.toLowerCase().includes(query.trim().toLowerCase()),
+          ),
+          taskOrder,
+        )
+      : [];
   const todayTasks = orderedTasks.filter(
     (t) =>
       (t.date === today ||
@@ -340,7 +362,8 @@ export function Workspace({ account }: { account?: Account }) {
   );
   const doneToday = todayTasks.filter((t) => t.status === "done");
   const pendingToday = todayTasks.filter((t) => t.status === "todo");
-  const topTask = pendingToday[0];
+  const pendingTaskIds = new Set(taskDrafts.map((task) => task.id));
+  const topTask = pendingToday.find((task) => !pendingTaskIds.has(task.id));
   const plannedMinutes = loadForDay(state, today, new Date(now)).requested;
   const progress = todayTasks.length
     ? Math.round((doneToday.length / todayTasks.length) * 100)
@@ -418,6 +441,7 @@ export function Workspace({ account }: { account?: Account }) {
     >
       <button
         className="task-check"
+        disabled={pendingTaskIds.has(task.id)}
         onClick={() => toggleTask(task)}
         aria-label={
           task.execution?.abandonedAt
@@ -429,10 +453,17 @@ export function Workspace({ account }: { account?: Account }) {
       >
         {task.status === "done" ? <Check size={14} /> : null}
       </button>
-      <button className="task-main" onClick={() => setEditor(task)}>
+      <button
+        className="task-main"
+        disabled={pendingTaskIds.has(task.id)}
+        onClick={() => setEditor(task)}
+      >
         <strong>{task.title}</strong>
         <span>
           <small>{taskStatusLabels[taskPhase(state, task, today)]}</small>
+          {pendingTaskIds.has(task.id) && (
+            <small>{online && !taskSyncError ? "待同步" : "保留在本机"}</small>
+          )}
           {goalOf(task) && (
             <>
               <i className={`dot ${goalOf(task)?.color}`} />
@@ -457,6 +488,7 @@ export function Workspace({ account }: { account?: Account }) {
       {isPending(task) && (
         <button
           className="icon-btn row-play"
+          disabled={pendingTaskIds.has(task.id)}
           onClick={() => startTask(task)}
           aria-label={`开始 ${task.title}`}
         >
@@ -553,7 +585,11 @@ export function Workspace({ account }: { account?: Account }) {
                   : error
                     ? "请检查保存状态"
                     : account
-                      ? "云端已同步"
+                      ? taskDrafts.length
+                        ? online && !taskSyncError
+                          ? "同步任务中…"
+                          : "有任务待同步"
+                        : "云端已同步"
                       : "本地已保存"}
               </span>
               <button
@@ -594,6 +630,35 @@ export function Workspace({ account }: { account?: Account }) {
             )}
           </header>
           <main className="workspace-content" id="main">
+            {account && taskDrafts.length > 0 && (!online || taskSyncError) && (
+              <section
+                className="soft-note execution-load"
+                aria-label="待同步任务"
+              >
+                <span role="status">
+                  {taskDrafts.length} 条任务已保留在本机。
+                  {online ? taskSyncError : "联网后自动同步。"}
+                </span>
+                <button
+                  className="button secondary"
+                  disabled={!online}
+                  onClick={() => void flushTasks()}
+                >
+                  重试同步
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    downloadBackup(
+                      JSON.stringify(taskDrafts, null, 2),
+                      "flowday-task-drafts.json",
+                    )
+                  }
+                >
+                  导出待同步任务
+                </button>
+              </section>
+            )}
             {account && (!online || pending || syncIssue) && (
               <section
                 className="soft-note execution-load"
@@ -771,9 +836,11 @@ export function Workspace({ account }: { account?: Account }) {
                         <div className="hero-copy">
                           <h2>
                             {topTask?.title ??
-                              (doneToday.length
-                                ? "今日任务已完成"
-                                : "今天还没有任务")}
+                              (pendingToday.length > 0
+                                ? "今日任务待同步"
+                                : doneToday.length
+                                  ? "今日任务已完成"
+                                  : "今天还没有任务")}
                           </h2>
                           {topTask?.notes && <p>{topTask.notes}</p>}
                           <div className="hero-meta">
@@ -1110,30 +1177,22 @@ export function Workspace({ account }: { account?: Account }) {
                         onChange={(e) => setQuery(e.target.value)}
                       />
                     </label>
+                    <select
+                      className="task-order-select"
+                      aria-label="任务排序"
+                      value={taskOrder}
+                      onChange={(e) =>
+                        setTaskOrder(
+                          e.target.value === "time" ? "time" : "priority",
+                        )
+                      }
+                    >
+                      <option value="time">按时间</option>
+                      <option value="priority">按优先级</option>
+                    </select>
                   </div>
-                  <p className="task-order-hint">
-                    未完成按高 → 中 → 低优先级排列 · 已完成置底
-                  </p>
-                  {orderedTasks
-                    .filter(
-                      (t) =>
-                        (filter === "all" ||
-                          (filter === "todo"
-                            ? isPending(t)
-                            : t.status === filter)) &&
-                        (!goalFilter || t.goalId === goalFilter) &&
-                        t.title.toLowerCase().includes(query.toLowerCase()),
-                    )
-                    .map((task) => renderTaskRow(task))}
-                  {!state.tasks.some(
-                    (t) =>
-                      (filter === "all" ||
-                        (filter === "todo"
-                          ? isPending(t)
-                          : t.status === filter)) &&
-                      (!goalFilter || t.goalId === goalFilter) &&
-                      t.title.toLowerCase().includes(query.toLowerCase()),
-                  ) && (
+                  {visibleTasks.map((task) => renderTaskRow(task))}
+                  {!visibleTasks.length && (
                     <Empty
                       title="没有找到任务"
                       detail="试试其他关键词，或者添加一件新的小事。"
@@ -1175,7 +1234,7 @@ export function Workspace({ account }: { account?: Account }) {
             )}
             {view === "plan" && (
               <PlanningCalendar
-                state={state}
+                state={confirmedState ?? state}
                 accountMode={!!account}
                 update={update}
                 onAdd={(date) => openNewTask(date)}
@@ -1362,7 +1421,7 @@ export function Workspace({ account }: { account?: Account }) {
                   state={state}
                   access={access}
                   update={update}
-                  hasPending={!!pending}
+                  hasPending={!!pending || taskDrafts.length > 0}
                   onClear={refresh}
                 />
                 <GrowthPreferences
@@ -1496,12 +1555,21 @@ export function Workspace({ account }: { account?: Account }) {
               if (!saving) setEditor(null);
             }}
           >
+            {editor === "new" && account && error && (
+              <p role="alert" className="delete-text">
+                {error}
+              </p>
+            )}
             <TaskForm
               workspace={state}
               task={editor === "new" ? null : editor}
               goals={state.goals}
               date={newTaskDate}
               onSave={async (task) => {
+                if (editor === "new" && account) {
+                  if (queueTask(task)) setEditor(null);
+                  return;
+                }
                 if (
                   await commit(
                     (s) => {
@@ -2339,9 +2407,16 @@ function SettingsForm({
           const data = new FormData(e.currentTarget);
           const dayStart = Number(data.get("dayStart")),
             dayEnd = Number(data.get("dayEnd"));
+          const capacity = Number(data.get("capacity"));
           const name = String(data.get("name")).trim();
           if (dayEnd <= dayStart) {
             setMessage("结束时间需要晚于开始时间。");
+            return;
+          }
+          if (capacity > (dayEnd - dayStart) * 60) {
+            setMessage(
+              `每日可用分钟不能超过所选时段的 ${(dayEnd - dayStart) * 60} 分钟。`,
+            );
             return;
           }
           if (!name) {
@@ -2354,7 +2429,7 @@ function SettingsForm({
             name,
             dayStart,
             dayEnd,
-            capacity: Number(data.get("capacity")),
+            capacity,
             bufferPercent: Number(data.get("bufferPercent")),
           });
         }}
@@ -2376,8 +2451,7 @@ function SettingsForm({
               type="number"
               required
               min={30}
-              max={720}
-              step={15}
+              max={minutesPerDay}
               defaultValue={state.settings.capacity}
             />
           </label>

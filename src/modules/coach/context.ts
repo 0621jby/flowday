@@ -1,5 +1,6 @@
 import type { AppState } from "../core/model";
 import { addDays } from "../planning/calendar";
+import { fixedTimesForDay } from "../planning/fixed-times";
 import type { CoachInput } from "./schema";
 import {
   growthRecommendations,
@@ -174,8 +175,7 @@ export function buildCoachContext(
           )
         : null,
     planLoad: loadForDay(state, clock.day, clock.wall),
-    fixedTimes: (state.fixedTimes ?? [])
-      .filter((b) => b.date === clock.day)
+    fixedTimes: fixedTimesForDay(state, clock.day)
       .slice(0, 12)
       .map(({ start, end }) => ({ start, end })),
     reviews: input.includeReviews

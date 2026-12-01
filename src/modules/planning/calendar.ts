@@ -2,6 +2,7 @@ import { type AppState, blockKey, localDate } from "../core/model";
 import { schedule, type Slot } from "./scheduler";
 import { dayAvailability, planningRatio } from "./availability";
 import { isPending } from "../core/execution";
+import { fixedTimesForDay } from "./fixed-times";
 export type CalendarChange = { blockId?: string } & (
   | {
       type: "schedule" | "append";
@@ -75,6 +76,33 @@ function validTime(date: string, start: number, end: number, now: Date) {
       "当天有夏令时切换；本地版暂仅支持安排日期，不支持精确时间块",
     );
 }
+type CalendarBlock = AppState["blocks"][number];
+export function assertCalendarSlot(
+  state: AppState,
+  { date, start, end }: Pick<CalendarBlock, "date" | "start" | "end">,
+  now: Date,
+  previous?: CalendarBlock,
+) {
+  validTime(date, start, end, now);
+  const window = dayAvailability(state, date);
+  if (start < window.start || end > window.end)
+    throw new Error("超出可用时段，请调整时间或前往设置修改可用时段");
+  const fixed = fixedTimesForDay(state, date).find(
+    (b) => start < b.end && b.start < end,
+  );
+  if (fixed) throw new Error(`与固定时段「${fixed.title}」冲突。`);
+  const others = state.blocks.filter((b) => b !== previous && b.date === date);
+  const conflict = others.find((b) => start < b.end && b.start < end);
+  if (conflict)
+    throw new Error(
+      `与「${state.tasks.find((t) => t.id === conflict.taskId)?.title ?? "其他任务"}」时间冲突，原安排保持不变`,
+    );
+  if (
+    others.reduce((total, b) => total + b.end - b.start, 0) + end - start >
+    window.capacity
+  )
+    throw new Error("超过每日可用分钟，请换一天或调整容量");
+}
 export function applyCalendarChange(
   state: AppState,
   change: CalendarChange,
@@ -144,17 +172,7 @@ export function applyCalendarChange(
   if (proposal) {
     if (state.tasks.some((t) => t.execution?.parentId === task.id))
       throw new Error("请安排拆分步骤，原任务用于查看进度。");
-    validTime(proposal.date, proposal.start, proposal.end, now);
-    const window = dayAvailability(state, proposal.date);
-    if (proposal.start < window.start || proposal.end > window.end)
-      throw new Error("超出可用时段，请调整时间或前往设置修改可用时段");
-    const fixed = state.fixedTimes?.find(
-      (b) =>
-        b.date === proposal.date &&
-        proposal.start < b.end &&
-        b.start < proposal.end,
-    );
-    if (fixed) throw new Error(`与固定时段「${fixed.title}」冲突。`);
+    assertCalendarSlot(state, proposal, now, previous);
     for (const dependency of task.execution?.dependencies ?? []) {
       if (state.tasks.find((t) => t.id === dependency)?.status === "done")
         continue;
@@ -184,23 +202,6 @@ export function applyCalendarChange(
       )
     )
       throw new Error("这个时间会排在已预约的后续任务之后。");
-    const others = state.blocks.filter(
-      (b) => keep(b) && b.date === proposal.date,
-    );
-    const conflict = others.find(
-      (b) => proposal.start < b.end && proposal.end > b.start,
-    );
-    if (conflict)
-      throw new Error(
-        `与「${state.tasks.find((t) => t.id === conflict.taskId)?.title ?? "其他任务"}」时间冲突，原安排保持不变`,
-      );
-    if (
-      others.reduce((n, b) => n + b.end - b.start, 0) +
-        proposal.end -
-        proposal.start >
-      window.capacity
-    )
-      throw new Error("超过每日可用分钟，请换一天或调整容量");
   }
   return {
     ...state,
@@ -221,9 +222,10 @@ export function fillDay(
 ) {
   parseDay(date);
   const window = dayAvailability(state, date);
-  const occupied = [...state.blocks, ...(state.fixedTimes ?? [])]
-    .filter((b) => b.date === date)
-    .sort((a, b) => a.start - b.start);
+  const occupied = [
+    ...state.blocks.filter((b) => b.date === date),
+    ...fixedTimesForDay(state, date),
+  ].sort((a, b) => a.start - b.start);
   const free: Slot[] = [];
   let cursor = window.start;
   for (const b of occupied) {

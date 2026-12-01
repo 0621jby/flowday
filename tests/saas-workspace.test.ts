@@ -144,6 +144,39 @@ describe("V1.5 migrations and SaaS isolation", () => {
       call("public.flowday_ai_reserve($1,'mock','model')", ["6".repeat(64)]),
     ).rejects.toThrow(/AI_DISABLED/);
   });
+  it("saves a long daily capacity without changing tasks or removing the database bounds", async () => {
+    const before = await call<AppState>("public.flowday_export()");
+    const settings = {
+      ...before.settings,
+      dayStart: 8,
+      dayEnd: 23,
+      capacity: 900,
+    };
+    const saved = await patch(before.revision, { settings });
+    const after = validateWorkspace(await call("public.flowday_export()"));
+    expect(after.settings.capacity).toBe(900);
+    expect(after.tasks).toEqual(before.tasks);
+    await expect(
+      patch(saved.revision, { settings: { ...settings, capacity: 1441 } }),
+    ).rejects.toThrow(/user_preferences_capacity_check/);
+  });
+  it("round-trips a repeating fixed schedule through the existing cloud delta payload", async () => {
+    const before = await call<AppState>("public.flowday_export()");
+    const fixedTimes: AppState["fixedTimes"] = [
+      {
+        id: "weekly-lunch",
+        title: "每周午休",
+        date: day,
+        start: 720,
+        end: 780,
+        repeat: { kind: "weekly", weekdays: [1, 3, 5] },
+      },
+    ];
+    await patch(before.revision, { fixedTimes });
+    const result = validateWorkspace(await call("public.flowday_export()"));
+    expect(result.fixedTimes).toEqual(fixedTimes);
+    expect(result.tasks).toEqual(before.tasks);
+  });
   it("round-trips cross-day segments, rejects overlap, and edits or removes only the selected segment", async () => {
     const before = await call<AppState>("public.flowday_export()");
     const taskId = before.tasks.find((task) => task.status === "todo")!.id;

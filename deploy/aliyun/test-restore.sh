@@ -24,9 +24,9 @@ migration_count=${#migrations[@]}
 bash deploy/aliyun/postgres.sh migrate supabase/migrations "$work/before.dump"
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
 SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
-SELECT public.flowday_bootstrap('2026-11-24') IS NOT NULL;
+SELECT public.flowday_bootstrap(current_date) IS NOT NULL;
 SELECT set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
-SELECT public.flowday_bootstrap('2026-11-24') IS NOT NULL;
+SELECT public.flowday_bootstrap(current_date) IS NOT NULL;
 INSERT INTO public.tasks(user_id,id,title,notes,minutes,priority,status,planned_date,created_at,position)
 VALUES ('11111111-1111-4111-8111-111111111111','t1','User A task','',30,'medium','todo','2026-11-24',now(),0),
        ('22222222-2222-4222-8222-222222222222','t1','User B task','',30,'medium','todo','2026-11-24',now(),0);
