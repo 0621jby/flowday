@@ -87,8 +87,6 @@ export async function coachSession(
     jar.set("flowday.coach.demo", actor, { ...cookieOptions(), maxAge: 86400 });
   }
   const state = validateWorkspace(localState);
-  if (state.settings.aiEnabled === false)
-    throw new HttpError(403, "AI 已在个人设置关闭。");
   return { actor, state, client: null, growth: null };
 }
 export function coachFailure(e: unknown): never {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { seedState, type Task } from "../src/modules/core/model";
-import { orderTasks } from "../src/modules/core/task-order";
+import { orderTasks, selectTodayTasks } from "../src/modules/core/task-order";
 
 function task(
   id: string,
@@ -77,4 +77,37 @@ describe("task list priority order", () => {
       "completed",
     ]);
   });
+});
+
+it("shows today's split children and pending reservations once, with completed tasks last", () => {
+  const today = "2026-12-01";
+  const yesterday = "2026-11-30";
+  const tasks = [
+    { ...task("parent", "high"), date: today },
+    { ...task("done", "high", "done"), date: today },
+    { ...task("old-done", "high", "done"), date: yesterday },
+    { ...task("reserved", "high"), date: yesterday },
+    { ...task("not-today", "high"), date: yesterday },
+    {
+      ...task("abandoned", "high"),
+      date: today,
+      execution: { abandonedAt: today },
+    },
+    {
+      ...task("child", "medium"),
+      date: today,
+      execution: { parentId: "parent" },
+    },
+  ];
+  const original = seedState().blocks[0];
+  const blocks = [
+    { ...original, taskId: "old-done", date: today },
+    { ...original, taskId: "reserved", date: today },
+    { ...original, taskId: "reserved", date: today, start: 660, end: 690 },
+    { ...original, taskId: "not-today", date: yesterday },
+  ];
+
+  expect(selectTodayTasks(tasks, blocks, today).map((item) => item.id)).toEqual(
+    ["reserved", "child", "done"],
+  );
 });

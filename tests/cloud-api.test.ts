@@ -14,6 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 import { GET, PUT, PATCH } from "../src/app/api/workspace/route";
 import { POST } from "../src/app/api/auth/[action]/route";
+import { POST as FEEDBACK } from "../src/app/api/feedback/route";
 
 const account = "11111111-1111-4111-8111-111111111111";
 const origin = "http://127.0.0.1:3100";
@@ -60,6 +61,40 @@ beforeEach(() => {
   });
 });
 describe("API authorization / persistence contract (provider mocked)", () => {
+  it("validates feedback and binds it to the signed-in account", async () => {
+    const input = {
+      id: crypto.randomUUID(),
+      view: "plan",
+      message: "  希望保存更快。 ",
+    };
+    const submit = (data: unknown, owner = account, source = origin) =>
+      FEEDBACK(
+        new Request(`${origin}/api/feedback`, {
+          method: "POST",
+          headers: {
+            Origin: source,
+            "Content-Type": "application/json",
+            "x-flowday-account": owner,
+          },
+          body: JSON.stringify(data),
+        }),
+      );
+    expect((await submit(input, "wrong-account")).status).toBe(401);
+    expect((await submit(input, account, "https://other.invalid")).status).toBe(
+      403,
+    );
+    expect((await submit({ ...input, userId: "other" })).status).toBe(400);
+    expect(mock.rpc).not.toHaveBeenCalled();
+    mock.rpc.mockResolvedValue({ error: null });
+    expect((await submit(input)).status).toBe(200);
+    expect(mock.rpc).toHaveBeenCalledWith("flowday_submit_feedback", {
+      p_id: input.id,
+      p_view: "plan",
+      p_message: "希望保存更快。",
+    });
+    mock.rpc.mockResolvedValue({ error: { message: "FEEDBACK_RATE_LIMIT" } });
+    expect((await submit(input)).status).toBe(429);
+  });
   it("rejects unauthenticated reads/writes before querying data", async () => {
     mock.getUser.mockResolvedValue({
       data: { user: null },

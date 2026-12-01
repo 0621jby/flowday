@@ -4,7 +4,7 @@ import {
   dayAvailability,
   planningRatio,
 } from "../planning/availability";
-import { growthDefaults, isPending } from "./execution";
+import { focusSeconds, growthDefaults, isPending } from "./execution";
 import {
   localDate,
   taskKinds,
@@ -264,43 +264,54 @@ export function loadForDay(state: AppState, day: string, now = new Date()) {
       t.execution?.parentId ? [t.execution.parentId] : [],
     ),
   );
-  const dayBlocks = state.blocks.filter((b) => b.date === day);
+  const minute =
+    day === localDate(now) ? now.getHours() * 60 + now.getMinutes() : 0;
+  const reservations = new Map<
+    string,
+    { count: number; total: number; onDay: boolean; remaining: number }
+  >();
+  for (const block of state.blocks) {
+    let reservation = reservations.get(block.taskId);
+    if (!reservation) {
+      reservation = { count: 0, total: 0, onDay: false, remaining: 0 };
+      reservations.set(block.taskId, reservation);
+    }
+    reservation.count++;
+    reservation.total += block.end - block.start;
+    if (block.date === day) {
+      reservation.onDay = true;
+      reservation.remaining += Math.max(
+        0,
+        block.end - Math.max(block.start, minute),
+      );
+    }
+  }
   const tasks = state.tasks.filter(
     (t) =>
       isPending(t) &&
       !parents.has(t.id) &&
-      (t.date === day || dayBlocks.some((b) => b.taskId === t.id)),
+      (t.date === day || reservations.get(t.id)?.onDay),
   );
   const available = availableMinutes(state, day, now);
   const safeBudget = Math.floor(available * planningRatio(state));
-  const minute =
-    day === localDate(now) ? now.getHours() * 60 + now.getMinutes() : 0;
   const requested = tasks.reduce((sum, t) => {
-    const segments = state.blocks.filter((b) => b.taskId === t.id);
-    const active =
+    const reservation = reservations.get(t.id);
+    const reserved = reservation?.remaining ?? 0;
+    const focusedMinutes =
       state.session?.taskId === t.id
-        ? state.session.accumulated +
-          (state.session.running
-            ? Math.max(0, now.getTime() - state.session.startedAt) / 1000
-            : 0)
+        ? Math.floor(focusSeconds(state.session, now.getTime()) / 60)
         : 0;
-    const reserved = segments
-      .filter((b) => b.date === day && b.end > minute)
-      .reduce((n, b) => n + b.end - Math.max(b.start, minute), 0);
-    if (segments.length <= 1)
+    if (!reservation || reservation.count === 1)
       return (
         sum +
         (reserved ||
-          (t.date === day
-            ? Math.max(5, t.minutes - Math.floor(active / 60))
-            : 0))
+          (t.date === day ? Math.max(5, t.minutes - focusedMinutes) : 0))
       );
-    const alreadyPlanned = segments.reduce((n, b) => n + b.end - b.start, 0);
     return (
       sum +
       reserved +
       (t.date === day
-        ? Math.max(0, t.minutes - alreadyPlanned - Math.floor(active / 60))
+        ? Math.max(0, t.minutes - reservation.total - focusedMinutes)
         : 0)
     );
   }, 0);

@@ -1,0 +1,106 @@
+import { expect, test } from "@playwright/test";
+import { seedState } from "../src/modules/core/model";
+
+test.use({
+  viewport: { width: 390, height: 740 },
+  isMobile: true,
+  hasTouch: true,
+  timezoneId: "Asia/Shanghai",
+});
+
+test("mobile header opens settings and feedback, and today's focus follows the clock", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T10:30:00+08:00"));
+  const state = seedState();
+  const day = "2026-12-01";
+  state.tasks = [
+    { ...state.tasks[0], title: "高优先级待办", date: day },
+    { ...state.tasks[1], title: "当前时段的预约", date: day, priority: "low" },
+  ];
+  state.blocks = [
+    { taskId: state.tasks[1].id, date: day, start: 600, end: 660 },
+  ];
+  await page.addInitScript((seed) => {
+    if (!localStorage.getItem("flowday.workspace.v1"))
+      localStorage.setItem("flowday.workspace.v1", JSON.stringify(seed));
+  }, state);
+  await page.goto("/");
+  const focus = page.locator(".focus-hero");
+  await expect(focus.getByRole("heading")).toHaveText("当前时段的预约");
+  await expect(focus).toContainText("10:00–11:00");
+  await page.clock.setFixedTime(new Date("2026-12-01T11:00:00+08:00"));
+  await expect(focus.getByRole("heading")).toHaveText("高优先级待办");
+
+  const coach = page.locator(".coach-card");
+  const adaptive = coach.getByRole("button", {
+    name: "自适应排程",
+    exact: true,
+  });
+  await expect(coach.locator("footer")).toContainText("待做");
+  await expect(
+    page.getByRole("button", { name: "自适应排程", exact: true }),
+  ).toHaveCount(1);
+  await adaptive.tap();
+  const adaptiveDialog = page.getByRole("dialog", { name: "自适应排程" });
+  await expect(adaptiveDialog).toBeVisible();
+  await adaptiveDialog.getByRole("button", { name: "关闭", exact: true }).tap();
+
+  const nav = page.getByRole("navigation", { name: "移动导航" });
+  await expect(
+    nav.getByRole("button", { name: "设置", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "打开账户菜单" }).tap();
+  await page.getByRole("button", { name: "基础设置", exact: true }).tap();
+  await expect(
+    page.getByRole("heading", { name: "个人设置", exact: true }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: "每日复盘", exact: true }).tap();
+  await expect(
+    page.getByRole("button", { name: "保存复盘", exact: true }),
+  ).toBeInViewport();
+
+  const feedback = page.getByRole("button", { name: "反馈", exact: true });
+  const header = (await page.locator(".topbar").boundingBox())!;
+  const button = (await feedback.boundingBox())!;
+  expect(
+    Math.abs(header.x + header.width / 2 - button.x - button.width / 2),
+  ).toBeLessThan(2);
+  await feedback.tap();
+  const dialog = page.getByRole("dialog", { name: "试用反馈" });
+  await dialog.getByLabel("反馈内容").fill("复盘入口更方便了。");
+  await dialog.getByRole("button", { name: "保存反馈", exact: true }).tap();
+  await expect(
+    page.getByText("反馈已保存在此浏览器", { exact: true }),
+  ).toBeVisible();
+  const entries = await page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("flowday.feedback.v1."))
+      .map((key) => JSON.parse(localStorage.getItem(key)!)),
+  );
+  expect(entries).toMatchObject([
+    { view: "review", message: "复盘入口更方便了。" },
+  ]);
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("button", { name: "前一天复盘" }).tap();
+  const jump = page.getByRole("button", { name: "回到今天", exact: true });
+  await expect(jump).toBeVisible();
+  const toolbar = (await page.locator(".journal-navigation").boundingBox())!;
+  const save = (await page
+    .getByRole("button", { name: "保存复盘", exact: true })
+    .boundingBox())!;
+  const datePicker = (await page.getByLabel("查看复盘日期").boundingBox())!;
+  expect(toolbar.height).toBeLessThan(55);
+  expect(Math.abs(save.y - datePicker.y)).toBeLessThan(2);
+  expect(save.x + save.width).toBeLessThanOrEqual(
+    toolbar.x + toolbar.width + 1,
+  );
+  await jump.tap();
+  await expect(jump).toHaveCount(0);
+  for (const card of await page.locator(".mood-picker button").all()) {
+    const height = (await card.boundingBox())!.height;
+    expect(height).toBeGreaterThanOrEqual(72);
+    expect(height).toBeLessThanOrEqual(80);
+  }
+});

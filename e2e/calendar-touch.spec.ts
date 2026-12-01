@@ -365,6 +365,32 @@ test.describe("mobile calendar", () => {
     ).toContainText("15:00–17:00");
   });
 
+  test("an elapsed block is muted and labeled while an ongoing block keeps its normal style", async ({
+    page,
+  }) => {
+    await prepare(page, (state) => {
+      const task = state.tasks[0];
+      state.tasks = [task, { ...task, id: "current", title: "当前时间块" }];
+      state.blocks = [
+        { taskId: task.id, date: "2026-11-26", start: 540, end: 600 },
+        { taskId: "current", date: "2026-11-26", start: 600, end: 660 },
+      ];
+    });
+    await page.clock.setFixedTime(new Date("2026-11-26T10:20:00+08:00"));
+    await page
+      .getByRole("navigation", { name: "移动导航" })
+      .getByRole("button", { name: "计划日历" })
+      .tap();
+    const past = page.locator(".mobile-segment").filter({ hasText: title });
+    const active = page
+      .locator(".mobile-segment")
+      .filter({ hasText: "当前时间块" });
+    await expect(past).toHaveClass(/is-elapsed/);
+    await expect(past).toContainText("已过");
+    await expect(active).not.toHaveClass(/is-elapsed/);
+    await expect(page.locator(".now-line")).toContainText("10:20");
+  });
+
   test("task sorting switches between calendar time and priority, and settings accept a 15-hour window", async ({
     page,
   }) => {
@@ -393,7 +419,8 @@ test.describe("mobile calendar", () => {
     await page.getByLabel("任务排序").selectOption("priority");
     await expect(firstTask).toContainText("优先级较高的任务");
 
-    await nav.getByRole("button", { name: "设置" }).tap();
+    await page.getByRole("button", { name: "打开账户菜单" }).tap();
+    await page.getByRole("button", { name: "基础设置", exact: true }).tap();
     await page.getByLabel("默认开始").selectOption("8");
     await page.getByLabel("默认结束").selectOption("23");
     await page.getByLabel("每日可用分钟").fill("901");
@@ -402,7 +429,8 @@ test.describe("mobile calendar", () => {
     await page.getByLabel("每日可用分钟").fill("900");
     await page.getByRole("button", { name: "保存偏好" }).tap();
     await page.reload();
-    await nav.getByRole("button", { name: "设置" }).tap();
+    await page.getByRole("button", { name: "打开账户菜单" }).tap();
+    await page.getByRole("button", { name: "基础设置", exact: true }).tap();
     await expect(page.getByLabel("每日可用分钟")).toHaveValue("900");
   });
 });
@@ -429,4 +457,106 @@ test("desktop keeps the seven-column week and drag-to-schedule", async ({
     path: "test-results/flowday-desktop-week.png",
     fullPage: true,
   });
+});
+
+test("desktop task pool shares mobile filters and drag adds remaining time without moving the prior segment", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1480, height: 1050 });
+  await prepare(page, (state) => {
+    const task = state.tasks[0];
+    state.tasks = [
+      task,
+      {
+        ...task,
+        id: "later",
+        title: "下周阅读任务",
+        goalId: "g2",
+        date: "2026-12-01",
+      },
+      {
+        ...task,
+        id: "missed",
+        title: "错过的阅读预约",
+        goalId: "g2",
+        date: "2026-11-25",
+        minutes: 30,
+      },
+    ];
+    state.blocks = [
+      {
+        id: "protected",
+        taskId: task.id,
+        date: "2026-11-26",
+        start: 540,
+        end: 600,
+        locked: true,
+      },
+      {
+        id: "missed-booking",
+        taskId: "missed",
+        date: "2026-11-25",
+        start: 540,
+        end: 570,
+      },
+    ];
+  });
+  await page
+    .getByRole("button", { name: "计划日历", exact: true })
+    .first()
+    .click();
+  const pool = page.getByRole("region", { name: "待安排任务" });
+  await expect(
+    pool.getByRole("button", { name: "周", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await pool.getByRole("button", { name: "日", exact: true }).click();
+  await expect(pool.getByText("错过的阅读预约")).toBeVisible();
+  await expect(pool.getByText("下周阅读任务")).toHaveCount(0);
+  await expect(
+    page.getByTestId("calendar-day-2026-11-25").locator(".calendar-event"),
+  ).toHaveClass(/is-elapsed/);
+
+  await pool.getByRole("button", { name: "全部", exact: true }).click();
+  const goal = pool.getByLabel("按目标筛选任务");
+  await goal.selectOption("g2");
+  await expect(pool.getByText("下周阅读任务")).toBeVisible();
+  await expect(pool.getByText(title)).toHaveCount(0);
+  await goal.selectOption("");
+  const row = pool.getByRole("button", { name: new RegExp(title) });
+  await expect(row).toContainText("剩 60 分");
+  await row.dragTo(page.getByTestId("calendar-day-2026-11-27"), {
+    targetPosition: { x: 20, y: 64 },
+  });
+  const saved = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("flowday.workspace.v1")!).blocks,
+  );
+  expect(
+    saved.filter((block: { taskId: string }) => block.taskId === "t1"),
+  ).toEqual([
+    expect.objectContaining({
+      id: "protected",
+      date: "2026-11-26",
+      start: 540,
+      end: 600,
+      locked: true,
+    }),
+    expect.objectContaining({ date: "2026-11-27", start: 600, end: 660 }),
+  ]);
+  await pool
+    .getByRole("button", { name: /错过的阅读预约/ })
+    .dragTo(page.getByTestId("calendar-day-2026-11-27"), {
+      targetPosition: { x: 20, y: 128 },
+    });
+  await expect(
+    page
+      .getByTestId("calendar-day-2026-11-27")
+      .locator(".event-content")
+      .filter({ hasText: "错过的阅读预约" }),
+  ).toContainText("11:00–11:30");
+  await expect(
+    page.getByTestId("calendar-day-2026-11-25").locator(".calendar-event"),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "撤销", exact: true }),
+  ).toBeDisabled();
 });

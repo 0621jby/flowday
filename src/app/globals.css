@@ -269,9 +269,9 @@ small {
   height: 72px;
   background: #ffffffa6;
   border-bottom: 1px solid var(--border);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   padding: 0 40px;
   position: relative;
 }
@@ -281,14 +281,71 @@ small {
   gap: 12px;
   font-size: 11px;
   color: #a0a79b;
+  min-width: 0;
 }
 .breadcrumb > span {
   color: #626d5e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.breadcrumb > .breadcrumb-root {
+  color: #a0a79b;
+  flex-shrink: 0;
+}
+.breadcrumb > svg {
+  flex-shrink: 0;
 }
 .topbar-actions {
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 23px;
+}
+.topbar .topbar-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 9px;
+  min-height: 36px;
+  border-radius: 7px;
+  white-space: nowrap;
+  color: #47634f;
+  font-size: 12px;
+}
+.topbar-feedback:hover {
+  background: var(--green-soft);
+}
+.topbar-account {
+  position: relative;
+}
+.topbar-account .avatar {
+  width: 38px;
+  height: 38px;
+}
+.topbar-account-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 25;
+  min-width: 128px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 25px #233a2a1c;
+}
+.topbar-account-menu button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 36px;
+  width: 100%;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.sync-label {
+  white-space: nowrap;
 }
 .local-badge {
   font-size: 10px;
@@ -297,11 +354,17 @@ small {
   gap: 6px;
   align-items: center;
 }
-.local-badge > span {
+.local-badge > span:first-child {
   height: 5px;
   width: 5px;
   border-radius: 50%;
   background: #91ac81;
+}
+.feedback-form textarea {
+  resize: vertical;
+}
+.feedback-form .form-footer {
+  justify-content: flex-end;
 }
 .icon-btn {
   background: transparent;
@@ -942,6 +1005,8 @@ small {
   margin: 10px 18px 18px;
 }
 .coach-card {
+  display: flex;
+  flex-direction: column;
   border: 1px solid #e6e8d9;
   border-radius: var(--radius);
   padding: 18px;
@@ -1000,19 +1065,20 @@ small {
   color: #7e9569;
   font-size: 10px;
 }
-.coach-footnote {
-  display: flex;
-  align-items: center;
+.coach-plan-tools {
+  display: grid;
+  justify-items: start;
   gap: 5px;
-  color: #a9b19a;
-  font-size: 8px;
-  padding-top: 12px;
+  margin-top: auto;
+  padding-top: 10px;
+  color: #66795d;
+  font-size: 10px;
+  line-height: 1.6;
 }
-.coach-footnote > span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #a6b591;
+.coach-plan-tools .button {
+  margin-top: 3px;
+  padding: 6px 9px;
+  min-height: 36px;
 }
 .goal-peek .section-heading {
   padding: 0 2px 12px;
@@ -2036,6 +2102,19 @@ small {
     max-width: none;
   }
 }
+@media (max-width: 440px) {
+  .breadcrumb > .breadcrumb-root,
+  .breadcrumb > svg {
+    display: none;
+  }
+  .topbar-actions .sync-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @media (max-width: 700px) {
   .sidebar {
     display: none;
@@ -2229,15 +2308,6 @@ small {
     line-height: 1.8;
     gap: 5px;
     padding-top: 20px;
-  }
-  .coach-footnote {
-    font-size: 8px;
-    line-height: 1.9;
-    align-items: flex-start;
-  }
-  .coach-footnote > span {
-    flex-shrink: 0;
-    margin-top: 5px;
   }
   .task-row {
     padding: 17px 15px;

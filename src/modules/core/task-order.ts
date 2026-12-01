@@ -1,4 +1,5 @@
-import type { Task } from "./model";
+import type { AppState, Task } from "./model";
+import { isPending } from "./execution";
 
 const priorityRank = { high: 0, medium: 1, low: 2 } as const;
 export type TaskOrder = "time" | "priority";
@@ -24,4 +25,40 @@ export function orderTasks(
     }
     return priorityRank[a.priority] - priorityRank[b.priority];
   });
+}
+
+export function currentTask(
+  orderedPending: readonly Task[],
+  blocks: AppState["blocks"],
+  date: string,
+  minute: number,
+) {
+  const block = blocks.find(
+    (item) => item.date === date && item.start <= minute && minute < item.end,
+  );
+  const scheduled = orderedPending.find((task) => task.id === block?.taskId);
+  return {
+    task: scheduled ?? orderedPending[0],
+    block: scheduled ? block : undefined,
+  };
+}
+
+export function selectTodayTasks(
+  tasks: readonly Task[],
+  blocks: AppState["blocks"],
+  date: string,
+) {
+  const scheduledIds = new Set(
+    blocks.filter((block) => block.date === date).map((block) => block.taskId),
+  );
+  const parentIds = new Set(tasks.map((task) => task.execution?.parentId));
+  return orderTasks(
+    tasks.filter((task) => {
+      if (parentIds.has(task.id)) return false;
+      if (task.status === "done") return task.date === date;
+      return (
+        isPending(task) && (task.date === date || scheduledIds.has(task.id))
+      );
+    }),
+  );
 }

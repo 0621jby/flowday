@@ -77,6 +77,14 @@ function validTime(date: string, start: number, end: number, now: Date) {
     );
 }
 type CalendarBlock = AppState["blocks"][number];
+export function calendarBlockElapsed(
+  { date, end }: Pick<CalendarBlock, "date" | "end">,
+  today: string,
+  minute: number,
+) {
+  return date < today || (date === today && end <= minute);
+}
+
 export function assertCalendarSlot(
   state: AppState,
   { date, start, end }: Pick<CalendarBlock, "date" | "start" | "end">,

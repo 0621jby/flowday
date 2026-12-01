@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { proposalSchema, type CoachProposal } from "./proposal";
+import { proposalSchema, type CoachProposal } from "./schema";
 export function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }

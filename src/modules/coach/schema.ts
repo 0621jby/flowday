@@ -82,8 +82,41 @@ export const adviceSchema = z.strictObject({
   cautions: z.array(z.string().max(300)).max(5),
 });
 export type CoachAdvice = z.infer<typeof adviceSchema>;
-export const usageSchema = z.object({
-  inputTokens: z.number().int().nonnegative().nullable(),
-  outputTokens: z.number().int().nonnegative().nullable(),
-  estimatedCostUsd: z.number().nonnegative().nullable(),
+
+const taskFields = {
+  date: z.iso.date().optional(),
+  start: z.number().int().min(0).max(1439).optional(),
+  duration: z.number().int().min(5).max(480).optional(),
+  minutes: z.number().int().min(5).max(480).optional(),
+  priority: z.enum(["high", "medium", "low"]).optional(),
+};
+export const taskActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("create"),
+    title: z.string().trim().min(1).max(200),
+    ...taskFields,
+  }),
+  z.strictObject({
+    kind: z.literal("update"),
+    taskId: z.string().min(1).max(128),
+    title: z.string().trim().min(1).max(200).optional(),
+    ...taskFields,
+  }),
+  z.strictObject({
+    kind: z.literal("delete"),
+    taskId: z.string().min(1).max(128),
+  }),
+]);
+export type TaskAction = z.infer<typeof taskActionSchema>;
+
+export const proposalSchema = z.object({
+  id: z.uuid(),
+  revision: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  expiresAt: z.number(),
+  day: z.string(),
+  input: coachInputSchema,
+  advice: adviceSchema,
+  taskAction: taskActionSchema.optional(),
 });
+export type CoachProposal = z.infer<typeof proposalSchema>;

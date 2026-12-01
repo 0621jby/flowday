@@ -2,9 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppState } from "@/modules/core/model";
 import type { Account, UpdateWorkspace } from "@/modules/cloud/client";
-import { proposalSchema, type CoachProposal } from "@/modules/coach/proposal";
 import { deltaSchema, mergeWorkspaceDelta } from "@/modules/cloud/delta";
-import type { CoachInput } from "@/modules/coach/schema";
+import {
+  proposalSchema,
+  type CoachInput,
+  type CoachProposal,
+} from "@/modules/coach/schema";
 import {
   coachGuide,
   guideCopy,
@@ -21,7 +24,7 @@ type Preview = {
   hasChanges: boolean;
   profile: ReturnType<typeof executionProfile>;
   mode: string;
-  model: string;
+  model: string | null;
   usage: {
     inputTokens: number | null;
     outputTokens: number | null;
@@ -231,9 +234,6 @@ export function AiCoachPanel({
                 : "AI 未配置或不可用"}
         </span>
       </div>
-      {state.settings.aiEnabled === false && (
-        <p role="status">AI 已关闭，可以在个人设置中重新启用。</p>
-      )}
       <div className="ai-coach-tabs">
         {Object.entries(modes).map(([key, label]) => (
           <button
@@ -332,10 +332,7 @@ export function AiCoachPanel({
           type="button"
           className="button primary"
           disabled={
-            !status?.ready ||
-            state.settings.aiEnabled === false ||
-            !canDescribe ||
-            (mode === "help" && !hasHelpTask)
+            !status?.ready || !canDescribe || (mode === "help" && !hasHelpTask)
           }
           onClick={async () => {
             if (lock.current) return;
@@ -392,86 +389,106 @@ export function AiCoachPanel({
       )}
       {preview && (
         <div className="ai-preview">
-          <h3>分析结果</h3>
-          <p>{preview.proposal.advice.analysis}</p>
-          {preview.proposal.advice.hypotheses.length > 0 && (
+          {preview.mode === "rules" ? (
+            preview.proposal.advice.clarifications.map((message) => (
+              <p key={message} role="status">
+                {message}
+              </p>
+            ))
+          ) : (
             <>
-              <h4>可能原因</h4>
-              <ul>
-                {preview.proposal.advice.hypotheses.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          {preview.proposal.advice.clarifications.length > 0 && (
-            <>
-              <h4>需要澄清</h4>
-              <ul>
-                {preview.proposal.advice.clarifications.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          <h3>建议内容</h3>
-          <p>{preview.proposal.advice.recommendation}</p>
-          {preview.proposal.advice.adjustPlan && <p>建议调整原计划。</p>}
-          {preview.proposal.advice.stages.map((stage, i) => (
-            <div className="ai-stage" key={i}>
-              <h4>
-                {i + 1}. {stage.title}
-              </h4>
-              <ul>
-                {stage.tasks.map((t, j) => (
-                  <li key={j}>
-                    {t.title} · 预计{t.minutes}分钟 · 第{t.dayOffset + 1}天
-                    {t.notes && <p>{t.notes}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          {preview.proposal.advice.steps.map((t, i) => (
-            <p key={i}>
-              {t.title} · 预计{t.minutes}分钟
-              {t.notes && (
+              <h3>分析结果</h3>
+              <p>{preview.proposal.advice.analysis}</p>
+              {preview.proposal.advice.hypotheses.length > 0 && (
                 <>
-                  <br />
-                  {t.notes}
+                  <h4>可能原因</h4>
+                  <ul>
+                    {preview.proposal.advice.hypotheses.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
                 </>
               )}
-            </p>
-          ))}
-          <details open={mode === "profile"}>
-            <summary>参考记录</summary>
-            <p>
-              {preview.profile.window} · 已完成 {preview.profile.completedTasks}{" "}
-              项任务，记录专注 {preview.profile.recordedFocusMinutes}{" "}
-              分钟；有估时对比记录 {preview.profile.comparisonSamples}{" "}
-              项；当前过期计划任务 {preview.profile.currentlyOverdueTasks} 项。
-            </p>
-            {preview.profile.recordedToEstimatedRatio !== null && (
-              <p>
-                记录片段总时长 / 样本估时：
-                {preview.profile.recordedToEstimatedRatio}（不是完整实际耗时）
-              </p>
-            )}
-            <ul>
-              {preview.profile.limitations.map((s, i) => (
-                <li key={i}>{s}</li>
+              {preview.proposal.advice.clarifications.length > 0 && (
+                <>
+                  <h4>需要澄清</h4>
+                  <ul>
+                    {preview.proposal.advice.clarifications.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <h3>建议内容</h3>
+              <p>{preview.proposal.advice.recommendation}</p>
+              {preview.proposal.advice.adjustPlan && <p>建议调整原计划。</p>}
+              {preview.proposal.advice.stages.map((stage, i) => (
+                <div className="ai-stage" key={i}>
+                  <h4>
+                    {i + 1}. {stage.title}
+                  </h4>
+                  <ul>
+                    {stage.tasks.map((t, j) => (
+                      <li key={j}>
+                        {t.title} · 预计{t.minutes}分钟 · 第{t.dayOffset + 1}天
+                        {t.notes && <p>{t.notes}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
-          </details>
-          <h3>预计影响</h3>
-          {preview.impact.length ? (
-            <ul>
-              {preview.impact.map((s, i) => (
-                <li key={i}>{s}</li>
+              {preview.proposal.advice.steps.map((t, i) => (
+                <p key={i}>
+                  {t.title} · 预计{t.minutes}分钟
+                  {t.notes && (
+                    <>
+                      <br />
+                      {t.notes}
+                    </>
+                  )}
+                </p>
               ))}
-            </ul>
-          ) : (
-            <p>仅提供分析，不修改任务或计划。</p>
+              <details open={mode === "profile"}>
+                <summary>参考记录</summary>
+                <p>
+                  {preview.profile.window} · 已完成{" "}
+                  {preview.profile.completedTasks} 项任务，记录专注{" "}
+                  {preview.profile.recordedFocusMinutes} 分钟；有估时对比记录{" "}
+                  {preview.profile.comparisonSamples} 项；当前过期计划任务{" "}
+                  {preview.profile.currentlyOverdueTasks} 项。
+                </p>
+                {preview.profile.recordedToEstimatedRatio !== null && (
+                  <p>
+                    记录片段总时长 / 样本估时：
+                    {preview.profile.recordedToEstimatedRatio}
+                    （不是完整实际耗时）
+                  </p>
+                )}
+                <ul>
+                  {preview.profile.limitations.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
+          {(preview.mode !== "rules" || preview.proposal.taskAction) && (
+            <>
+              <h3>预计影响</h3>
+              {preview.impact.length ? (
+                <ul>
+                  {preview.impact.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>
+                  {preview.mode === "rules"
+                    ? "任务已经是这个设置。"
+                    : "仅提供分析，不修改任务或计划。"}
+                </p>
+              )}
+            </>
           )}
           {preview.proposal.advice.cautions.length > 0 && (
             <ul className="muted">
@@ -480,7 +497,7 @@ export function AiCoachPanel({
               ))}
             </ul>
           )}
-          {preview.mode !== "mock" && (
+          {preview.mode !== "mock" && preview.mode !== "rules" && (
             <details>
               <summary>模型用量与费用</summary>
               <small>
@@ -500,7 +517,11 @@ export function AiCoachPanel({
               </p>
               <button
                 type="button"
-                className="button primary"
+                className={
+                  preview.proposal.taskAction?.kind === "delete"
+                    ? "button danger"
+                    : "button primary"
+                }
                 disabled={busy || preview.proposal.revision !== state.revision}
                 onClick={async () => {
                   if (lock.current) return;
@@ -537,7 +558,9 @@ export function AiCoachPanel({
                   }
                 }}
               >
-                确认执行此方案
+                {preview.proposal.taskAction?.kind === "delete"
+                  ? "确认删除任务"
+                  : "确认执行此方案"}
               </button>
               {preview.proposal.revision !== state.revision && (
                 <p role="alert">数据已变化，请重新生成建议。</p>

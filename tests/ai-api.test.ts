@@ -65,6 +65,39 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("AI API authenticated boundary (Mock only)", () => {
+  it("compiles precise task instructions from the signed-in workspace without calling a model", async () => {
+    const response = await POST(
+      request({
+        input: {
+          ...input,
+          mode: "plan",
+          text: "增加「项目会议」，明天17:00–18:00",
+        },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data).toMatchObject({
+      mode: "rules",
+      hasChanges: true,
+      usage: { providerCalls: 0 },
+    });
+    expect(data.impact).toEqual(
+      expect.arrayContaining([expect.stringContaining("17:00–18:00")]),
+    );
+    const confirmed = await CONFIRM(request({ token: data.token }));
+    expect(confirmed.status).toBe(200);
+    expect((await confirmed.json()).changes.blocks.put[0]).toMatchObject({
+      start: 1020,
+      end: 1080,
+    });
+    expect(mock.rpc.mock.calls.map(([method]) => method)).not.toContain(
+      "flowday_ai_reserve",
+    );
+    expect(mock.rpc.mock.calls.map(([method]) => method)).not.toContain(
+      "flowday_apply_delta",
+    );
+  });
   it("queries only the selected profile window and keeps the previous period opt-in", async () => {
     const state = seedState();
     const growth = {

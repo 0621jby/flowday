@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   executionCommand,
   recordPlanChanges,
   taskPhase,
 } from "../src/modules/core/execution";
 import { validateWorkspace } from "../src/modules/cloud/validation";
-import { estimateFor, growthReport } from "../src/modules/core/growth";
+import {
+  estimateFor,
+  growthReport,
+  loadForDay,
+} from "../src/modules/core/growth";
 import { localDate, seedState } from "../src/modules/core/model";
 import {
   adaptivePlan,
@@ -60,6 +64,23 @@ it("keeps abandoned tasks restorable and out of automatic plans", () => {
   ).toBe(false);
   executionCommand(state, "t1", "restore", now.getTime() + 1000);
   expect(taskPhase(state, state.tasks[0], day)).toBe("pending");
+});
+it("counts today's remaining reservation and unplanned work without charging tomorrow's segment to today", () => {
+  const state = seed();
+  const task = { ...state.tasks[0], minutes: 120 };
+  state.tasks = [task];
+  state.blocks = [
+    { taskId: task.id, date: day, start: 540, end: 600 },
+    { taskId: task.id, date: tomorrow, start: 600, end: 630 },
+  ];
+  const during = new Date(2026, 10, 19, 9, 45);
+  executionCommand(state, task.id, "start", during.getTime() - 600_000);
+
+  expect(loadForDay(state, day, during).requested).toBe(15 + 20);
+  expect(loadForDay(state, tomorrow, during).requested).toBe(30);
+  expect(loadForDay(state, day, new Date(during.getTime() - 1)).requested).toBe(
+    16 + 21,
+  );
 });
 it("fills several days respecting prerequisite order, due dates, capacity, locks and fixed time", () => {
   const state = seed();

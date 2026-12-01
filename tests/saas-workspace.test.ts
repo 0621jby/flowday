@@ -140,9 +140,15 @@ describe("V1.5 migrations and SaaS isolation", () => {
     expect(result.tasks[0].title).toBe(target.title);
     expect(result.executionLog).toHaveLength(1);
     expect(result.reviews).toHaveLength(1);
-    await expect(
-      call("public.flowday_ai_reserve($1,'mock','model')", ["6".repeat(64)]),
-    ).rejects.toThrow(/AI_DISABLED/);
+    expect(await call("public.flowday_access()")).toMatchObject({
+      aiEnabled: true,
+      aiPerDay: 60,
+    });
+    expect(
+      await call("public.flowday_ai_reserve($1,'mock','model')", [
+        "6".repeat(64),
+      ]),
+    ).toMatchObject({ cached: null });
   });
   it("saves a long daily capacity without changing tasks or removing the database bounds", async () => {
     const before = await call<AppState>("public.flowday_export()");
@@ -294,6 +300,25 @@ describe("V1.5 migrations and SaaS isolation", () => {
     ).toBe(28);
   });
 
+  it("keeps feedback operator-only, idempotent and isolated in user exports", async () => {
+    const id = crypto.randomUUID();
+    await actor(a);
+    await call("public.flowday_submit_feedback($1,'plan','排程反馈 A')", [id]);
+    await call("public.flowday_submit_feedback($1,'plan','排程反馈 A')", [id]);
+    await expect(
+      database.query("select * from public.trial_feedback"),
+    ).rejects.toThrow(/permission denied/);
+    const exported = await call("public.flowday_privacy_export()");
+    expect(exported.accountData.feedback).toMatchObject([
+      { id, message: "排程反馈 A" },
+    ]);
+    await actor(b);
+    expect(
+      (await call("public.flowday_privacy_export()")).accountData.feedback,
+    ).toEqual([]);
+    await actor(a);
+  });
+
   it("cascades account deletion across history, memberships and aggregate rows", async () => {
     await database.exec(
       `reset role; insert into public.account_plans values('${a}','pro');`,
@@ -311,6 +336,7 @@ describe("V1.5 migrations and SaaS isolation", () => {
       "workspace_mutations",
       "account_plans",
       "account_totals",
+      "trial_feedback",
     ]) {
       const rows = await database.query(
         `select user_id from public.${table} where user_id=$1`,

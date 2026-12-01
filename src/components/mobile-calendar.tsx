@@ -11,22 +11,19 @@ import {
   ChevronRight,
   GripVertical,
   LockKeyhole,
-  Plus,
-  Search,
   X,
 } from "lucide-react";
 import { blockKey, localDate, type AppState } from "@/modules/core/model";
 import { dayAvailability } from "@/modules/planning/availability";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import {
-  mobileTaskPool,
-  mobileTaskScope,
-  type MobileTaskOption,
-  type MobileTaskScope,
-} from "@/modules/planning/mobile-task-pool";
+  calendarTaskPool,
+  type CalendarTaskOption,
+} from "@/modules/planning/calendar-task-pool";
 import {
   addDays,
   applyCalendarChange,
+  calendarBlockElapsed,
   dayLoad,
   undoCalendar,
   fillDay,
@@ -37,6 +34,7 @@ import {
 import { clockTime } from "@/modules/planning/scheduler";
 import { TimeInput } from "./time-controls";
 import { ApplyCalendarDay } from "./apply-calendar-day";
+import { CalendarTaskPool } from "./calendar-task-pool";
 import type { CalendarProps } from "./planning-calendar";
 
 type Block = AppState["blocks"][number];
@@ -53,8 +51,6 @@ type Draft = {
 };
 
 const hourHeight = 64;
-const priority = { high: "高优先级", medium: "中优先级", low: "低优先级" };
-const scopes = { day: "日", week: "周", all: "全部" } as const;
 const fromTime = (value: string, empty: number) => {
   if (!value) return empty;
   const [hour, minute] = value.split(":").map(Number);
@@ -74,9 +70,6 @@ export function MobileCalendar({
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
   const [date, setDate] = useState(today);
-  const [scope, setScope] = useState<MobileTaskScope>("week");
-  const [goalFilter, setGoalFilter] = useState("");
-  const [page, setPage] = useState(0);
   const [dropMinute, setDropMinute] = useState<number | null>(null);
   const laneRef = useRef<HTMLDivElement>(null);
   const poolRef = useRef<HTMLElement>(null);
@@ -93,7 +86,6 @@ export function MobileCalendar({
     },
     [],
   );
-  const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
@@ -121,10 +113,8 @@ export function MobileCalendar({
     if (!draft && modal?.open) modal.close();
   }, [draft]);
 
-  const available = mobileTaskPool(state, now);
+  const available = calendarTaskPool(state, now);
   const selected = available.find(({ task }) => task.id === selectedId);
-  const goalIds = new Set(available.map(({ task }) => task.goalId));
-  const goals = state.goals.filter((goal) => goalIds.has(goal.id));
   const editedTask = state.tasks.find((task) => task.id === draft?.taskId);
   const editedBlock =
     draft && !draft.adding
@@ -176,18 +166,8 @@ export function MobileCalendar({
     return gaps;
   });
 
-  const goal = goals.find((item) => item.id === goalFilter);
-  const search = query.trim().toLowerCase();
-  const matches = mobileTaskScope(available, scope, date, today).filter(
-    ({ task }) =>
-      (scope !== "all" || !goal || task.goalId === goal.id) &&
-      task.title.toLowerCase().includes(search),
-  );
-  const lastPage = Math.max(0, Math.ceil(matches.length / 3) - 1);
-  const currentPage = Math.min(page, lastPage);
   function setDay(day: string) {
     setDate(day);
-    setPage(0);
     setError("");
   }
   function gapEnd(start: number) {
@@ -272,7 +252,11 @@ export function MobileCalendar({
       revision: state.revision,
     });
   }
-  function planTask(option: MobileTaskOption, start: number, dragged = false) {
+  function planTask(
+    option: CalendarTaskOption,
+    start: number,
+    dragged = false,
+  ) {
     setError("");
     setDraft({
       taskId: option.task.id,
@@ -607,22 +591,24 @@ export function MobileCalendar({
                   (item) => item.id === block.taskId,
                 );
                 if (!task) return null;
+                const elapsed = calendarBlockElapsed(block, today, minute);
                 return (
                   <button
                     type="button"
-                    className={`mobile-segment ${task.priority}`}
+                    className={`mobile-segment ${task.priority}${elapsed ? " is-elapsed" : ""}`}
                     key={blockKey(block)}
                     style={{
                       top: pos(block.start),
                       height: pos(block.end) - pos(block.start),
                     }}
-                    aria-label={`${task.title}，${clockTime(block.start)}–${clockTime(block.end)}`}
+                    aria-label={`${task.title}，${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? "，已过时段" : ""}`}
                     onClick={() => editBlock(block)}
                   >
                     {block.locked && <LockKeyhole size={13} />}{" "}
                     <strong>{task.title}</strong>
                     <span>
                       {clockTime(block.start)}–{clockTime(block.end)}
+                      {elapsed && " · 已过"}
                     </span>
                   </button>
                 );
@@ -636,147 +622,59 @@ export function MobileCalendar({
           aria-label="待安排任务"
           tabIndex={-1}
         >
-          <h2>待安排任务</h2>
-          {selected && (
-            <div className="mobile-pinned-task">
-              <strong>{selected.task.title}</strong>
-              <span role="status">
-                {selected.toMove ? "待重排" : "剩余"} {selected.minutes} 分
-              </span>
-              {selected.task.execution?.dueDate &&
-                selected.task.execution.dueDate < date && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => onEditTask(selected.task)}
-                  >
-                    已过截止日 · 修改
-                  </button>
-                )}
-              <div className="mobile-pinned-actions">
-                <button
-                  type="button"
-                  className="mobile-task-grip"
-                  aria-label="拖动选中任务"
-                  title="拖动到时间轴"
-                  onPointerDown={startDrag}
-                  onPointerMove={moveDrag}
-                  onPointerUp={endDrag}
-                  onPointerCancel={(e) => endDrag(e, true)}
-                  onLostPointerCapture={(e) => endDrag(e, true)}
-                >
-                  <GripVertical size={15} />
-                  拖动
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setSelectedId("")}
-                >
-                  取消
-                </button>
-              </div>
-            </div>
-          )}
-          <div
-            className="mobile-rail-filters"
-            role="group"
-            aria-label="任务范围"
-          >
-            {(["day", "week", "all"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={scope === option}
-                onClick={() => {
-                  setScope(option);
-                  setPage(0);
-                }}
-              >
-                {scopes[option]}
-              </button>
-            ))}
-          </div>
-          {scope === "all" && goals.length > 0 && (
-            <select
-              className="mobile-rail-goal"
-              aria-label="按目标筛选任务"
-              value={goal?.id ?? ""}
-              onChange={(e) => {
-                setGoalFilter(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">所有目标</option>
-              {goals.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
-          )}
-          <label className="mobile-rail-search">
-            <Search size={12} />
-            <input
-              aria-label="搜索待安排任务"
-              placeholder="搜索任务"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
-          <div className="mobile-rail-list">
-            {matches
-              .slice(currentPage * 3, currentPage * 3 + 3)
-              .map(({ task, minutes, toMove }) => (
-                <button
-                  type="button"
-                  key={task.id}
-                  aria-pressed={selectedId === task.id}
-                  onClick={() => setSelectedId(task.id)}
-                >
-                  <strong>{task.title}</strong>
-                  <small>
-                    {priority[task.priority]} · {toMove ? "重排" : "剩"}{" "}
-                    {minutes} 分
-                  </small>
-                </button>
-              ))}
-            {!matches.length && <p>暂无待安排任务</p>}
-          </div>
-          {lastPage > 0 && (
-            <div className="mobile-rail-page">
-              <button
-                type="button"
-                aria-label="上一组任务"
-                disabled={currentPage === 0}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <span>
-                {currentPage + 1}/{lastPage + 1}
-              </span>
-              <button
-                type="button"
-                aria-label="下一组任务"
-                disabled={currentPage === lastPage}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="text-button mobile-rail-add"
-            onClick={() => onAdd(date)}
-          >
-            <Plus size={14} />
-            新建任务
-          </button>
+          <CalendarTaskPool
+            available={available}
+            goals={state.goals}
+            date={date}
+            today={today}
+            selectedId={selectedId}
+            pageSize={3}
+            onPick={({ task }) => setSelectedId(task.id)}
+            onAdd={() => onAdd(date)}
+            selection={
+              selected && (
+                <div className="mobile-pinned-task">
+                  <strong>{selected.task.title}</strong>
+                  <span role="status">
+                    {selected.toMove ? "待重排" : "剩余"} {selected.minutes} 分
+                  </span>
+                  {selected.task.execution?.dueDate &&
+                    selected.task.execution.dueDate < date && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => onEditTask(selected.task)}
+                      >
+                        已过截止日 · 修改
+                      </button>
+                    )}
+                  <div className="mobile-pinned-actions">
+                    <button
+                      type="button"
+                      className="mobile-task-grip"
+                      aria-label="拖动选中任务"
+                      title="拖动到时间轴"
+                      onPointerDown={startDrag}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={(e) => endDrag(e, true)}
+                      onLostPointerCapture={(e) => endDrag(e, true)}
+                    >
+                      <GripVertical size={15} />
+                      拖动
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setSelectedId("")}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )
+            }
+          />
         </aside>
       </div>
       <div className="mobile-day-footer">

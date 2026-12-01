@@ -1,13 +1,6 @@
 "use client";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
-import {
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   BarChart3,
@@ -17,9 +10,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
-  Circle,
   Clock3,
   CloudOff,
   Flag,
@@ -27,7 +18,7 @@ import {
   Leaf,
   ListTodo,
   LoaderCircle,
-  MoreHorizontal,
+  MessageCircle,
   Pause,
   Play,
   Plus,
@@ -36,7 +27,6 @@ import {
   Sparkles,
   Sun,
   Target,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -52,8 +42,7 @@ import {
   taskPhase,
   taskStatusLabels,
 } from "@/modules/core/execution";
-import { estimateFor, loadForDay } from "@/modules/core/growth";
-import { taskKinds } from "@/modules/core/model";
+import { loadForDay } from "@/modules/core/growth";
 import { AiCoachPanel } from "./ai-coach";
 import type { CoachInput } from "@/modules/coach/schema";
 import { ReviewJournal } from "@/components/review-journal";
@@ -65,25 +54,37 @@ import {
   useAccess,
 } from "./saas-controls";
 import { STORAGE_KEY } from "@/modules/core/repository";
-import { cloudData, downloadBackup } from "@/modules/cloud/client";
-import { HourSelect } from "./time-controls";
+import {
+  cloudData,
+  downloadBackup,
+  type Account,
+} from "@/modules/cloud/client";
 import { CloudAccount } from "./cloud-account";
-import { type Account } from "@/modules/cloud/client";
 import "./cloud.css";
 import { useWorkspace } from "@/modules/core/use-workspace";
 import { removeGoal } from "@/modules/core/goals";
-import { orderTasks, type TaskOrder } from "@/modules/core/task-order";
+import {
+  currentTask,
+  orderTasks,
+  selectTodayTasks,
+  type TaskOrder,
+} from "@/modules/core/task-order";
 import {
   type AppState,
   type Task,
   type Goal,
   localDate,
-  minutesPerDay,
   uid,
 } from "@/modules/core/model";
 import { PlanningCalendar } from "@/components/planning-calendar";
 import { applyCalendarChange } from "@/modules/planning/calendar";
+import { clockTime } from "@/modules/planning/scheduler";
 import { recoverySuggestion, type Obstacle } from "@/modules/coach/coach";
+import { FeedbackForm } from "./feedback-form";
+import { Modal } from "./workspace/dialog";
+import { TaskForm } from "./workspace/task-form";
+import { GoalForm } from "./workspace/goal-form";
+import { SettingsForm } from "./workspace/settings-form";
 
 type View =
   "today" | "tasks" | "plan" | "goals" | "review" | "insights" | "settings";
@@ -116,79 +117,6 @@ function Empty({
       <h3>{title}</h3>
       <p>{detail}</p>
       {action}
-    </div>
-  );
-}
-function Modal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
-    const first = ref.current?.querySelector<HTMLElement>(
-      "input,textarea,select,button",
-    );
-    first?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeRef.current();
-      if (e.key === "Tab") {
-        const elements = ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),input,select,textarea,[tabindex="0"]',
-        );
-        const visible = Array.from(elements ?? []).filter(
-          (el) => el.getClientRects().length > 0,
-        );
-        if (!visible.length) return;
-        const first = visible[0],
-          last = visible[visible.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", key);
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", key);
-      document.body.style.overflow = old;
-      previous?.focus();
-    };
-  }, []);
-  return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        ref={ref}
-      >
-        <header>
-          <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭">
-            <X size={20} />
-          </button>
-        </header>
-        {children}
-      </div>
     </div>
   );
 }
@@ -268,6 +196,28 @@ export function Workspace({ account }: { account?: Account }) {
   const [obstacle, setObstacle] = useState<Obstacle>("large");
   const [toast, setToast] = useState("");
   const [notifications, setNotifications] = useState(false);
+  const [accountMenu, setAccountMenu] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [feedbackView, setFeedbackView] = useState<View | null>(null);
+  useEffect(() => {
+    if (!accountMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node))
+        setAccountMenu(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setAccountMenu(false);
+      accountButton.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [accountMenu]);
   const [focusOpen, setFocusOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [goalFilter, setGoalFilter] = useState<string | null>(null);
@@ -306,6 +256,33 @@ export function Workspace({ account }: { account?: Account }) {
     setEditor("new");
   }
   const notify = (message: string) => setToast(message);
+  const tasks = state?.tasks;
+  const blocks = state?.blocks;
+  const todayTasks = useMemo(
+    () => (tasks && blocks ? selectTodayTasks(tasks, blocks, today) : []),
+    [tasks, blocks, today],
+  );
+  const { doneToday, pendingToday } = useMemo(
+    () => ({
+      doneToday: todayTasks.filter((task) => task.status === "done"),
+      pendingToday: todayTasks.filter((task) => task.status === "todo"),
+    }),
+    [todayTasks],
+  );
+  const visibleTasks = useMemo(() => {
+    if (view !== "tasks" || !tasks) return [];
+    const search = query.trim().toLowerCase();
+    return orderTasks(
+      tasks.filter(
+        (task) =>
+          (filter === "all" ||
+            (filter === "todo" ? isPending(task) : task.status === filter)) &&
+          (!goalFilter || task.goalId === goalFilter) &&
+          task.title.toLowerCase().includes(search),
+      ),
+      taskOrder,
+    );
+  }, [tasks, view, filter, goalFilter, query, taskOrder]);
   if (!ready)
     return (
       <div className="loading">
@@ -336,40 +313,26 @@ export function Workspace({ account }: { account?: Account }) {
         )}
       </main>
     );
-  const orderedTasks = orderTasks(state.tasks);
-  const visibleTasks =
-    view === "tasks"
-      ? orderTasks(
-          state.tasks.filter(
-            (task) =>
-              (filter === "all" ||
-                (filter === "todo"
-                  ? isPending(task)
-                  : task.status === filter)) &&
-              (!goalFilter || task.goalId === goalFilter) &&
-              task.title.toLowerCase().includes(query.trim().toLowerCase()),
-          ),
-          taskOrder,
-        )
-      : [];
-  const todayTasks = orderedTasks.filter(
-    (t) =>
-      (t.date === today ||
-        (isPending(t) &&
-          state.blocks.some((b) => b.taskId === t.id && b.date === today))) &&
-      (t.status === "done" || isPending(t)) &&
-      !state.tasks.some((child) => child.execution?.parentId === t.id),
-  );
-  const doneToday = todayTasks.filter((t) => t.status === "done");
-  const pendingToday = todayTasks.filter((t) => t.status === "todo");
   const pendingTaskIds = new Set(taskDrafts.map((task) => task.id));
-  const topTask = pendingToday.find((task) => !pendingTaskIds.has(task.id));
-  const plannedMinutes = loadForDay(state, today, new Date(now)).requested;
+  const clock = new Date(now);
+  const recommendation = currentTask(
+    pendingToday.filter((task) => !pendingTaskIds.has(task.id)),
+    state.blocks,
+    today,
+    clock.getHours() * 60 + clock.getMinutes(),
+  );
+  const executionLoad = loadForDay(state, today, clock);
+  const plannedMinutes = executionLoad.requested;
   const progress = todayTasks.length
     ? Math.round((doneToday.length / todayTasks.length) * 100)
     : 0;
   const session = state.session;
   const sessionTask = state.tasks.find((t) => t.id === session?.taskId);
+  const topTask = sessionTask ?? recommendation.task;
+  const currentReservation =
+    recommendation.block?.taskId === topTask?.id
+      ? recommendation.block
+      : undefined;
   const elapsed = session
     ? session.accumulated +
       (session.running
@@ -431,6 +394,7 @@ export function Workspace({ account }: { account?: Account }) {
   }
   function navigate(next: View) {
     setView(next);
+    setAccountMenu(false);
     setGoalFilter(null);
     setQuery("");
   }
@@ -574,34 +538,77 @@ export function Workspace({ account }: { account?: Account }) {
         <div className="main-shell">
           <header className="topbar">
             <div className="breadcrumb">
-              工作空间 <ChevronRight size={13} />
+              <span className="breadcrumb-root">工作空间</span>
+              <ChevronRight size={13} aria-hidden="true" />
               <span>{heading}</span>
             </div>
+            <button
+              className="topbar-feedback text-button"
+              type="button"
+              onClick={() => {
+                setNotifications(false);
+                setFeedbackView(view);
+              }}
+            >
+              <MessageCircle size={15} aria-hidden="true" /> 反馈
+            </button>
             <div className="topbar-actions">
               <span className="local-badge">
-                <span />
-                {saving
-                  ? "正在保存…"
-                  : error
-                    ? "请检查保存状态"
-                    : account
-                      ? taskDrafts.length
-                        ? online && !taskSyncError
-                          ? "同步任务中…"
-                          : "有任务待同步"
-                        : "云端已同步"
-                      : "本地已保存"}
+                <span aria-hidden="true" />
+                <span className="sync-label">
+                  {saving
+                    ? "正在保存…"
+                    : error
+                      ? "请检查保存状态"
+                      : account
+                        ? taskDrafts.length
+                          ? online && !taskSyncError
+                            ? "同步任务中…"
+                            : "有任务待同步"
+                          : "云端已同步"
+                        : "本地已保存"}
+                </span>
               </span>
               <button
                 className="icon-btn notification-button"
                 aria-label="查看通知"
-                onClick={() => setNotifications(!notifications)}
+                onClick={() => {
+                  setAccountMenu(false);
+                  setNotifications(!notifications);
+                }}
               >
                 <Bell size={19} />
                 <i />
               </button>
-              <div className="avatar small">
-                {state.settings.name.slice(0, 1)}
+              <div className="topbar-account" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  className="avatar small"
+                  ref={accountButton}
+                  aria-label="打开账户菜单"
+                  aria-expanded={accountMenu}
+                  aria-controls="topbar-account-menu"
+                  onClick={() => {
+                    setNotifications(false);
+                    setAccountMenu(!accountMenu);
+                  }}
+                >
+                  {state.settings.name.slice(0, 1)}
+                </button>
+                {accountMenu && (
+                  <div className="topbar-account-menu" id="topbar-account-menu">
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        navigate("settings");
+                        window.scrollTo(0, 0);
+                      }}
+                    >
+                      <Settings2 size={16} /> 基础设置
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             {notifications && (
@@ -829,7 +836,11 @@ export function Workspace({ account }: { account?: Account }) {
                       <div className="hero-top">
                         <span>
                           <span className="pulse-dot" />
-                          当前任务
+                          {sessionTask
+                            ? session?.running
+                              ? "专注中"
+                              : "专注已暂停"
+                            : "当前任务"}
                         </span>
                       </div>
                       <div className="hero-content">
@@ -847,7 +858,9 @@ export function Workspace({ account }: { account?: Account }) {
                             {topTask && (
                               <span>
                                 <Clock3 size={14} />
-                                预计 {topTask.minutes} 分钟
+                                {currentReservation
+                                  ? `${clockTime(currentReservation.start)}–${clockTime(currentReservation.end)}`
+                                  : `预计 ${topTask.minutes} 分钟`}
                               </span>
                             )}
                             {topTask && goalOf(topTask) && (
@@ -865,7 +878,11 @@ export function Workspace({ account }: { account?: Account }) {
                               }
                             >
                               <Play size={15} fill="currentColor" />
-                              {topTask ? "开始专注" : "添加新的任务"}
+                              {sessionTask
+                                ? "查看专注"
+                                : topTask
+                                  ? "开始专注"
+                                  : "添加新的任务"}
                             </button>
                             {topTask && (
                               <button
@@ -1072,10 +1089,32 @@ export function Workspace({ account }: { account?: Account }) {
                       >
                         帮我迈出第一步 <ArrowRight size={16} />
                       </button>
-                      <div className="coach-footnote">
-                        <span />
-                        你决定节奏，我帮你找到下一步。
-                      </div>
+                      {pendingToday.length > 0 && (
+                        <footer className="coach-plan-tools">
+                          <p>
+                            可用 {executionLoad.available} 分钟 · 待做{" "}
+                            {Math.round(plannedMinutes)} 分钟
+                          </p>
+                          {(executionLoad.high > 0 ||
+                            executionLoad.over > 0) && (
+                            <p>
+                              {executionLoad.high > 0 &&
+                                `高优先级 ${executionLoad.high} 项`}
+                              {executionLoad.high > 0 &&
+                                executionLoad.over > 0 &&
+                                " · "}
+                              {executionLoad.over > 0 && "建议留出缓冲"}
+                            </p>
+                          )}
+                          <button
+                            className="button secondary"
+                            type="button"
+                            onClick={() => openAdaptive()}
+                          >
+                            自适应排程
+                          </button>
+                        </footer>
+                      )}
                     </section>
                     <section className="goal-peek">
                       <div className="section-heading">
@@ -1418,9 +1457,8 @@ export function Workspace({ account }: { account?: Account }) {
                 )}
                 <DataControls
                   account={account}
-                  state={state}
+                  revision={state.revision}
                   access={access}
-                  update={update}
                   hasPending={!!pending || taskDrafts.length > 0}
                   onClear={refresh}
                 />
@@ -1458,15 +1496,14 @@ export function Workspace({ account }: { account?: Account }) {
                 </section>
               </>
             )}
-            {(view === "plan" ||
-              (view === "today" && pendingToday.length > 0)) && (
+            {view === "plan" && (
               <div className="soft-note execution-load">
                 <Clock3 size={17} />
                 <span>
-                  {(() => {
-                    const load = loadForDay(state, today, new Date(now));
-                    return `今日剩余 ${load.available} 分钟 · 待执行 ${Math.round(load.requested)} 分钟 · 高优先级 ${load.high} 项${load.over > 0 ? " · 建议留出缓冲" : ""}`;
-                  })()}
+                  今日可用 {executionLoad.available} 分钟 · 待执行{" "}
+                  {Math.round(plannedMinutes)} 分钟 · 高优先级{" "}
+                  {executionLoad.high} 项
+                  {executionLoad.over > 0 && " · 建议留出缓冲"}
                 </span>
                 <button
                   className="button secondary"
@@ -1513,7 +1550,7 @@ export function Workspace({ account }: { account?: Account }) {
           </main>
         </div>
         <nav className="mobile-nav" aria-label="移动导航">
-          {navItems.slice(0, 4).map((item) => (
+          {navItems.slice(0, 5).map((item) => (
             <button
               key={item.id}
               className={view === item.id ? "active" : ""}
@@ -1523,13 +1560,6 @@ export function Workspace({ account }: { account?: Account }) {
               <span>{item.label}</span>
             </button>
           ))}
-          <button
-            onClick={() => navigate("settings")}
-            className={view === "settings" ? "active" : ""}
-          >
-            <Settings2 size={20} />
-            <span>设置</span>
-          </button>
         </nav>
         {session && sessionTask && !focusOpen && (
           <button
@@ -1547,6 +1577,18 @@ export function Workspace({ account }: { account?: Account }) {
             <Check size={17} />
             {toast}
           </div>
+        )}
+        {feedbackView && (
+          <Modal title="试用反馈" onClose={() => setFeedbackView(null)}>
+            <FeedbackForm
+              account={account}
+              view={feedbackView}
+              onSaved={(message) => {
+                setFeedbackView(null);
+                notify(message);
+              }}
+            />
+          </Modal>
         )}
         {editor && (
           <Modal
@@ -2096,412 +2138,4 @@ function Metric({
 }
 function formatSeconds(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-}
-function TaskForm({
-  task,
-  workspace,
-  goals,
-  date,
-  onSave,
-  onDelete,
-}: {
-  task: Task | null;
-  workspace: AppState;
-  goals: AppState["goals"];
-  date: string;
-  onSave: (t: Task) => void;
-  onDelete?: () => void;
-}) {
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [notes, setNotes] = useState(task?.notes ?? "");
-  const [minutes, setMinutes] = useState(task?.minutes ?? 30);
-  const [priority, setPriority] = useState<Task["priority"]>(
-    task?.priority ?? "medium",
-  );
-  const [goalId, setGoalId] = useState(task?.goalId ?? "");
-  const [taskDate, setTaskDate] = useState(task?.date ?? date);
-  const [kind, setKind] = useState<keyof typeof taskKinds | "">(
-    task?.execution?.kind ?? "",
-  );
-  const [dueDate, setDueDate] = useState(task?.execution?.dueDate ?? "");
-  const [dependencies, setDependencies] = useState(
-    task?.execution?.dependencies ?? [],
-  );
-  const estimate = kind
-    ? estimateFor(workspace, {
-        id: task?.id ?? "",
-        minutes,
-        execution: { kind },
-      })
-    : null;
-  return (
-    <form
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        if (!title.trim()) return;
-        onSave({
-          id: task?.id ?? uid(),
-          title: title.trim(),
-          notes,
-          minutes,
-          priority,
-          goalId: goalId || null,
-          date: taskDate,
-          createdAt: task?.createdAt ?? new Date().toISOString(),
-          status: task?.status ?? "todo",
-          completedAt: task?.completedAt ?? null,
-          ...((task?.execution || kind || dueDate || dependencies.length) && {
-            execution: {
-              ...task?.execution,
-              kind: kind || undefined,
-              dueDate: dueDate || undefined,
-              dependencies,
-            },
-          }),
-        });
-      }}
-    >
-      <label className="field">
-        想做什么？
-        <input
-          required
-          maxLength={200}
-          placeholder="例如：写下项目的三个核心功能"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        下一步或补充说明
-        <textarea
-          rows={3}
-          maxLength={2000}
-          placeholder="写得具体一点，更容易开始。"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-      </label>
-      <div className="form-grid">
-        <label className="field">
-          预计分钟
-          <input
-            type="number"
-            required
-            min={5}
-            max={480}
-            step={5}
-            value={minutes}
-            onChange={(e) => setMinutes(Number(e.target.value))}
-          />
-        </label>
-        <label className="field">
-          优先级
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value as Task["priority"])}
-          >
-            <option value="high">高优先级</option>
-            <option value="medium">中优先级</option>
-            <option value="low">低优先级</option>
-          </select>
-        </label>
-        <label className="field">
-          安排日期
-          <input
-            type="date"
-            value={taskDate}
-            onChange={(e) => setTaskDate(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          关联目标
-          <select value={goalId} onChange={(e) => setGoalId(e.target.value)}>
-            <option value="">独立的小事</option>
-            {goals.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <details
-        className="execution-details"
-        open={task?.execution?.dueDate ? true : undefined}
-      >
-        <summary>任务类型、截止日期与依赖</summary>
-        <div className="form-grid">
-          <label className="field">
-            任务类型
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
-            >
-              <option value="">未分类</option>
-              {Object.entries(taskKinds).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            截止日期
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </label>
-        </div>
-        <fieldset className="execution-dependencies">
-          <legend>必须先完成</legend>
-          {workspace.tasks
-            .filter(
-              (t) =>
-                t.id !== task?.id &&
-                (!t.execution?.abandonedAt || dependencies.includes(t.id)),
-            )
-            .map((t) => (
-              <label key={t.id}>
-                <input
-                  type="checkbox"
-                  checked={dependencies.includes(t.id)}
-                  onChange={(e) =>
-                    setDependencies(
-                      e.target.checked
-                        ? [...dependencies, t.id]
-                        : dependencies.filter((id) => id !== t.id),
-                    )
-                  }
-                />{" "}
-                {t.title}
-              </label>
-            ))}
-        </fieldset>
-        {estimate ? (
-          <div className="soft-note">
-            <span>
-              参考 {estimate.samples} 项同类完整计时。建议 {estimate.minutes}{" "}
-              分钟，同类任务的典型记录为 {estimate.typicalMinutes} 分钟。
-            </span>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => setMinutes(estimate.minutes)}
-            >
-              采用建议
-            </button>
-          </div>
-        ) : (
-          kind && (
-            <p className="muted">
-              个人估时需要至少 5 项同类完整计时。可在设置管理个性化。
-            </p>
-          )
-        )}
-      </details>
-      <div className="form-footer">
-        {onDelete ? (
-          <button
-            type="button"
-            className="text-button delete-text"
-            onClick={onDelete}
-          >
-            <Trash2 size={15} />
-            删除任务
-          </button>
-        ) : (
-          <span className="muted">先记录下来，不必一次想清楚。</span>
-        )}
-        <button className="button primary" type="submit">
-          <Check size={16} />
-          {task ? "保存修改" : "添加任务"}
-        </button>
-      </div>
-    </form>
-  );
-}
-function GoalForm({
-  onSave,
-  onDelete,
-  goal,
-}: {
-  goal?: Goal;
-  onDelete?: () => void;
-  onSave: (title: string, description: string, date: string) => void;
-}) {
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        const title = String(data.get("title")).trim();
-        if (title)
-          onSave(
-            title,
-            String(data.get("description")),
-            String(data.get("date")),
-          );
-      }}
-    >
-      <label className="field">
-        你想实现什么？
-        <input
-          name="title"
-          defaultValue={goal?.title}
-          required
-          maxLength={200}
-          placeholder="例如：完成我的第一个 Web 项目"
-        />
-      </label>
-      <label className="field">
-        什么样的结果，算是完成？
-        <textarea
-          name="description"
-          defaultValue={goal?.description}
-          maxLength={1000}
-          rows={4}
-          placeholder="描述一个可以看得见的结果…"
-        />
-      </label>
-      <label className="field">
-        目标日期（可选）
-        <input type="date" name="date" defaultValue={goal?.targetDate} />
-      </label>
-      <div className="form-footer">
-        {onDelete ? (
-          <button
-            type="button"
-            className="text-button delete-text"
-            onClick={onDelete}
-          >
-            <Trash2 size={15} />
-            删除目标
-          </button>
-        ) : (
-          <span className="muted">接下来，为它添加第一个小行动。</span>
-        )}
-        <button className="button primary" type="submit">
-          <Plus size={16} />
-          {goal ? "保存目标修改" : "创建目标"}
-        </button>
-      </div>
-    </form>
-  );
-}
-function SettingsForm({
-  state,
-  onSave,
-}: {
-  state: AppState;
-  onSave: (settings: AppState["settings"]) => void;
-}) {
-  const [message, setMessage] = useState("");
-  return (
-    <section className="panel settings-panel">
-      <h2>基本偏好</h2>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          const dayStart = Number(data.get("dayStart")),
-            dayEnd = Number(data.get("dayEnd"));
-          const capacity = Number(data.get("capacity"));
-          const name = String(data.get("name")).trim();
-          if (dayEnd <= dayStart) {
-            setMessage("结束时间需要晚于开始时间。");
-            return;
-          }
-          if (capacity > (dayEnd - dayStart) * 60) {
-            setMessage(
-              `每日可用分钟不能超过所选时段的 ${(dayEnd - dayStart) * 60} 分钟。`,
-            );
-            return;
-          }
-          if (!name) {
-            setMessage("请输入你的称呼。");
-            return;
-          }
-          setMessage("");
-          onSave({
-            ...state.settings,
-            name,
-            dayStart,
-            dayEnd,
-            capacity,
-            bufferPercent: Number(data.get("bufferPercent")),
-          });
-        }}
-      >
-        <div className="form-grid">
-          <label className="field">
-            怎么称呼你
-            <input
-              name="name"
-              required
-              maxLength={30}
-              defaultValue={state.settings.name}
-            />
-          </label>
-          <label className="field">
-            每日可用分钟
-            <input
-              name="capacity"
-              type="number"
-              required
-              min={30}
-              max={minutesPerDay}
-              defaultValue={state.settings.capacity}
-            />
-          </label>
-          <label className="field">
-            默认开始
-            <HourSelect
-              name="dayStart"
-              min={0}
-              max={23}
-              defaultValue={state.settings.dayStart}
-            />
-          </label>
-          <label className="field">
-            默认结束
-            <HourSelect
-              name="dayEnd"
-              min={1}
-              max={24}
-              defaultValue={state.settings.dayEnd}
-            />
-          </label>
-          <label className="field">
-            自动排程缓冲
-            <select
-              name="bufferPercent"
-              defaultValue={state.settings.bufferPercent ?? 20}
-            >
-              {[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((percent) => (
-                <option key={percent} value={percent}>
-                  {percent}%
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p className="muted">
-          当前时区：{Intl.DateTimeFormat().resolvedOptions().timeZone} ·
-          日期与日程遵循当前浏览器时区；跨时区旅行时请检查计划时间。
-        </p>
-        {message && (
-          <p role="alert" className="delete-text">
-            {message}
-          </p>
-        )}
-        <div className="form-footer">
-          <button className="button primary" type="submit">
-            保存偏好
-          </button>
-        </div>
-      </form>
-    </section>
-  );
 }

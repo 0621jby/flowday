@@ -79,7 +79,15 @@ test("reviews and drawing survive refresh and remain accessible by date", async 
   await page.mouse.down();
   await page.mouse.move(box.x + 100, box.y + 70, { steps: 5 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "保存复盘", exact: true }).click();
+  const saveReview = page.getByRole("button", {
+    name: "保存复盘",
+    exact: true,
+  });
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  await expect(saveReview).toBeInViewport();
+  await saveReview.click();
   await expect(
     page.getByText("文字、心情和涂鸦已一起保存", { exact: true }),
   ).toBeVisible();

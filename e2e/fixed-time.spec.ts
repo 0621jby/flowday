@@ -19,7 +19,8 @@ test("edit daily and multi-date fixed schedules and see their occurrences in the
   }, state);
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "移动导航" });
-  await nav.getByRole("button", { name: "设置" }).tap();
+  await page.getByRole("button", { name: "打开账户菜单" }).tap();
+  await page.getByRole("button", { name: "基础设置", exact: true }).tap();
   await page.getByText("临时可用时间和固定日程", { exact: true }).tap();
   const fixed = page.getByRole("region", { name: "固定日程", exact: true });
   await fixed.getByRole("button", { name: "添加固定日程" }).tap();

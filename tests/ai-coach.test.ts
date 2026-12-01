@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { seedState, type AppState } from "../src/modules/core/model";
+import { seedState } from "../src/modules/core/model";
 import {
   coachClock,
   executionProfile,

@@ -1,10 +1,10 @@
 import { isPending } from "../core/execution";
 import { localDate, type AppState } from "../core/model";
-import { weekDays } from "./calendar";
+import { calendarBlockElapsed, weekDays } from "./calendar";
 
-export type MobileTaskScope = "day" | "week" | "all";
+export type CalendarTaskScope = "day" | "week" | "all";
 
-export function mobileTaskPool(state: AppState, now: Date) {
+export function calendarTaskPool(state: AppState, now: Date) {
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const parents = new Set(state.tasks.map((task) => task.execution?.parentId));
@@ -25,9 +25,8 @@ export function mobileTaskPool(state: AppState, now: Date) {
     const unallocated =
       task.minutes -
       segments.reduce((total, block) => total + block.end - block.start, 0);
-    const missed = segments.filter(
-      (block) =>
-        block.date < today || (block.date === today && block.end <= minute),
+    const missed = segments.filter((block) =>
+      calendarBlockElapsed(block, today, minute),
     );
     const toMove =
       unallocated >= 5
@@ -56,11 +55,11 @@ export function mobileTaskPool(state: AppState, now: Date) {
   });
 }
 
-export type MobileTaskOption = ReturnType<typeof mobileTaskPool>[number];
+export type CalendarTaskOption = ReturnType<typeof calendarTaskPool>[number];
 
-export function mobileTaskScope(
-  options: MobileTaskOption[],
-  scope: MobileTaskScope,
+export function filterCalendarTaskScope(
+  options: CalendarTaskOption[],
+  scope: CalendarTaskScope,
   date: string,
   today: string,
 ) {

@@ -1,9 +1,15 @@
 .journal-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 8;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   margin: 0 0 22px;
+  padding: 8px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
 }
 .journal-navigation input {
   padding: 10px;
@@ -11,6 +17,11 @@
   border-radius: 7px;
   background: white;
   color: #5c7450;
+}
+.journal-date-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .journal-navigation > span {
   font-size: 11px;
@@ -221,9 +232,68 @@
   white-space: nowrap;
 }
 @media (max-width: 700px) {
+  .page-heading.journal-heading {
+    margin-bottom: 5px;
+  }
+  .journal-heading .eyebrow,
+  .journal-heading p {
+    display: none;
+  }
+  .journal-navigation {
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-bottom: 12px;
+    padding-block: 4px;
+  }
+  .journal-date-controls {
+    gap: 2px;
+    min-width: 0;
+  }
+  .journal-date-controls .icon-btn {
+    flex: 0 0 30px;
+    height: 40px;
+  }
+  .journal-navigation input {
+    width: min(120px, 32vw);
+    min-width: 0;
+    height: 40px;
+    padding: 4px 5px;
+    font-size: 12px;
+  }
   .journal-navigation > span {
-    width: 100%;
-    margin-left: 0;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .journal-navigation .journal-today {
+    flex: 0 0 auto;
+    padding-inline: 3px;
+    min-height: 40px;
+    font-size: 11px;
+  }
+  .journal-navigation .journal-save {
+    flex-shrink: 0;
+    margin-left: auto;
+    min-height: 40px;
+    padding: 6px 8px;
+    gap: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .review-form .mood-picker {
+    margin-block: 16px;
+  }
+  .review-form .mood-picker button {
+    justify-content: center;
+    min-height: 76px;
+    padding: 8px 4px;
+    gap: 6px;
+  }
+  .review-form .mood-picker button > span {
+    font-size: 22px;
+    line-height: 1.2;
   }
   .doodle-tools {
     gap: 10px;

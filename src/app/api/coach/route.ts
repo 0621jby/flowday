@@ -1,11 +1,16 @@
-import { coachInputSchema } from "@/modules/coach/schema";
+import { coachInputSchema, type CoachAdvice } from "@/modules/coach/schema";
 import { coachFailure, coachSession } from "@/modules/coach/server";
 import {
   createProvider,
   PROMPT_VERSION,
   providerConfig,
 } from "@/modules/coach/provider";
-import { applyCoachGrowth, buildCoachContext } from "@/modules/coach/context";
+import {
+  applyCoachGrowth,
+  buildCoachContext,
+  coachClock,
+} from "@/modules/coach/context";
+import { interpretTaskIntent } from "@/modules/coach/task-intent";
 import { compileProposal, makeProposal } from "@/modules/coach/proposal";
 import { hash, signProposal, verifyProposal } from "@/modules/coach/signing";
 import { finish, reserve } from "@/modules/coach/limits";
@@ -31,6 +36,58 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const session = await coachSession(request, body.state, input);
     const context = buildCoachContext(session.state, input, !session.client);
+    const intent =
+      input.mode === "plan"
+        ? interpretTaskIntent(
+            session.state,
+            input.text,
+            coachClock(input.timezone),
+          )
+        : null;
+    if (intent) {
+      const action = "action" in intent ? intent.action : undefined;
+      const advice: CoachAdvice = {
+        analysis: action
+          ? "已识别一项明确的任务操作。"
+          : "任务操作需要补充信息。",
+        recommendation: action
+          ? "核对下方改动后确认。"
+          : "补充任务名称或时间后重试。",
+        adjustPlan: false,
+        clarifications: "question" in intent ? [intent.question] : [],
+        hypotheses: [],
+        goalTitle: null,
+        goalDescription: null,
+        stages: [],
+        steps: [],
+        moves: [],
+        scheduleTaskIds: [],
+        cautions: [],
+      };
+      const proposal = {
+        ...makeProposal(session.state, input, advice),
+        taskAction: action,
+      };
+      const preview = action
+        ? compileProposal(session.state, proposal)
+        : { impact: [], hasChanges: false };
+      return json({
+        proposal,
+        token: signProposal(session.actor, proposal),
+        impact: preview.impact,
+        hasChanges: preview.hasChanges,
+        profile: context.profile,
+        mode: "rules",
+        model: null,
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          estimatedCostUsd: 0,
+          providerCalls: 0,
+        },
+        cached: false,
+      });
+    }
     if (session.client || context.growth)
       applyCoachGrowth(
         context,

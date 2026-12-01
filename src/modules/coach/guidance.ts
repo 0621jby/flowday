@@ -186,8 +186,8 @@ export const guideCopy: Record<
     placeholder: "例如：大纲写好了，但不知道用哪个例子开头。",
   },
   plan: {
-    label: "今天有什么变化？",
-    placeholder: "例如：下午临时加了会，只有报价单必须今天交。",
+    label: "想调整什么？",
+    placeholder: "例如：增加会议，下午 5 点开始，持续 1 小时。",
   },
   profile: {
     label: "你想了解什么？",

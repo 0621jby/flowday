@@ -3,7 +3,12 @@ import { TimeInput } from "./time-controls";
 import "./calendar.css";
 import { MobileCalendar } from "./mobile-calendar";
 import { ApplyCalendarDay } from "./apply-calendar-day";
+import { CalendarTaskPool } from "./calendar-task-pool";
 import { isPending } from "@/modules/core/execution";
+import {
+  calendarTaskPool,
+  type CalendarTaskOption,
+} from "@/modules/planning/calendar-task-pool";
 import {
   dayAvailability,
   planningRatio,
@@ -18,11 +23,9 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
-  Clock3,
   GripVertical,
   LockKeyhole,
   Plus,
-  Search,
   Sparkles,
   Undo2,
   Unlock,
@@ -37,6 +40,7 @@ import {
 import {
   addDays,
   applyCalendarChange,
+  calendarBlockElapsed,
   dayLoad,
   fillDay,
   monthDays,
@@ -60,6 +64,7 @@ export type CalendarProps = {
 };
 type Draft = {
   blockId?: string;
+  append?: boolean;
   taskId: string;
   date: string;
   start: number;
@@ -133,8 +138,6 @@ function DesktopCalendar({
     setMode(next);
     localStorage.setItem("flowday.calendar-view", next);
   }
-  const [query, setQuery] = useState("");
-  const [queueFilter, setQueueFilter] = useState("all");
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => {
     if (draft && !state.tasks.some((t) => t.id === draft.taskId)) {
@@ -162,6 +165,8 @@ function DesktopCalendar({
   const dragRef = useRef<{
     id: string;
     blockId?: string;
+    append: boolean;
+    duration: number;
     revision: number;
     offset: number;
   } | null>(null);
@@ -223,18 +228,8 @@ function DesktopCalendar({
   const gridHeight = (endHour - startHour) * HOUR;
   const taskById = (id: string) => state.tasks.find((t) => t.id === id);
   const blockById = (id: string) => state.blocks.find((b) => b.taskId === id);
-  const multiple = (id: string) =>
-    state.blocks.filter((b) => b.taskId === id).length > 1;
   const segment = (id?: string) => state.blocks.find((b) => blockKey(b) === id);
-  const queue = state.tasks.filter(
-    (t) =>
-      isPending(t) &&
-      t.title.toLowerCase().includes(query.toLowerCase()) &&
-      (queueFilter === "all" ||
-        (queueFilter === "selected" && t.date === selected) ||
-        (queueFilter === "undated" && !t.date) ||
-        (queueFilter === "overdue" && !!t.date && t.date < today)),
-  );
+  const available = calendarTaskPool(state, clock);
   async function perform(change: CalendarChange, revision = state.revision) {
     if (revision !== state.revision) {
       setMessage("数据已变化，请重新选择任务后再调整");
@@ -243,7 +238,11 @@ function DesktopCalendar({
     try {
       const next = applyCalendarChange(state, change);
       if (await update(() => next)) {
-        setUndo({ before: state, revision: state.revision + 1 });
+        const previous = segment(change.blockId);
+        const canUndo = !previous || !elapsed(previous.date, previous.start);
+        setUndo(
+          canUndo ? { before: state, revision: state.revision + 1 } : null,
+        );
         setMessage("");
         setDraft(null);
         setAuto(null);
@@ -254,7 +253,9 @@ function DesktopCalendar({
               : "时间块已解锁"
             : change.type === "unschedule"
               ? "已取消时间安排，任务和日期仍保留"
-              : "安排已保存，可撤销上一步",
+              : canUndo
+                ? "安排已保存，可撤销上一步"
+                : "安排已保存",
         );
         return true;
       }
@@ -279,13 +280,37 @@ function DesktopCalendar({
     });
     setMessage("");
   }
+  function selectPoolTask(
+    { task, toMove, minutes }: CalendarTaskOption,
+    date = selected < today ? today : selected,
+    start?: number,
+  ) {
+    const window = dayAvailability(state, date);
+    setDraft({
+      taskId: task.id,
+      date,
+      blockId: toMove && blockKey(toMove),
+      append: !toMove && !!blockById(task.id),
+      start: start ?? Math.max(window.start, date === today ? nextStart : 0),
+      duration: minutes,
+      revision: state.revision,
+    });
+    setMessage("");
+  }
   function startDrag(
     e: DragEvent,
     id: string,
     offset = 0,
-    block = blockById(id),
+    block: AppState["blocks"][number] | null | undefined = blockById(id),
+    requested?: number,
   ) {
-    if (block?.locked || state.session?.taskId === id) {
+    const duration =
+      requested ?? (block ? block.end - block.start : taskById(id)?.minutes);
+    if (
+      block?.locked ||
+      state.session?.taskId === id ||
+      duration === undefined
+    ) {
       e.preventDefault();
       return;
     }
@@ -293,18 +318,23 @@ function DesktopCalendar({
     e.dataTransfer.effectAllowed = "move";
     dragRef.current = {
       id,
-      blockId: block && blockKey(block),
+      blockId: block ? blockKey(block) : undefined,
+      append: requested !== undefined && !block && !!blockById(id),
+      duration,
       revision: state.revision,
       offset,
     };
     setMessage("");
   }
+  function clearDrag() {
+    dragRef.current = null;
+    setHover(null);
+  }
   function drop(e: DragEvent, date: string, minute?: number) {
     e.preventDefault();
     const id = e.dataTransfer.getData(MIME);
     const drag = dragRef.current;
-    setHover(null);
-    dragRef.current = null;
+    clearDrag();
     if (!id || !drag || id !== drag.id) {
       setMessage("请从 FlowDay 任务列表或日历拖入任务");
       return;
@@ -312,18 +342,23 @@ function DesktopCalendar({
     const task = taskById(id);
     if (!task) return;
     const block = segment(drag.blockId);
-    const duration = block ? block.end - block.start : task.minutes;
     if (elapsed(date, minute ?? block?.start)) return;
+    if (minute === undefined && drag.append) {
+      const option = available.find(({ task }) => task.id === id);
+      if (option && drag.revision === state.revision)
+        selectPoolTask(option, date);
+      return;
+    }
     perform(
       minute === undefined
         ? { type: "date", taskId: id, blockId: drag.blockId, date }
         : {
-            type: "schedule",
+            type: drag.append ? "append" : "schedule",
             taskId: id,
-            blockId: drag.blockId,
+            blockId: drag.append ? crypto.randomUUID() : drag.blockId,
             date,
             start: minute,
-            end: minute + duration,
+            end: minute + drag.duration,
           },
       drag.revision,
     );
@@ -560,79 +595,26 @@ function DesktopCalendar({
       )}
       <div className="calendar-layout">
         <aside className="calendar-side">
-          <section className="panel calendar-queue">
-            <div className="section-heading">
-              <h2>
-                任务池 <span className="count-badge">{queue.length}</span>
-              </h2>
-              <GripVertical size={17} />
-            </div>
-            <div id="pool-options">
-              <label className="calendar-search">
-                <Search size={14} />
-                <input
-                  placeholder="搜索待办…"
-                  aria-label="搜索待办"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <select
-                className="queue-select"
-                aria-label="任务池筛选"
-                value={queueFilter}
-                onChange={(e) => setQueueFilter(e.target.value)}
-              >
-                <option value="all">全部未完成任务</option>
-                <option value="selected">选中日期的任务</option>
-                <option value="undated">尚未定日期</option>
-                <option value="overdue">过去日期未完成</option>
-              </select>
-              <div className="queue-scroll">
-                {queue.map((task) => (
-                  <button
-                    className="calendar-queue-task"
-                    key={task.id}
-                    draggable={
-                      !multiple(task.id) &&
-                      !blockById(task.id)?.locked &&
-                      state.session?.taskId !== task.id
-                    }
-                    onDragStart={(e) => startDrag(e, task.id)}
-                    onDragEnd={() => {
-                      dragRef.current = null;
-                      setHover(null);
-                    }}
-                    onClick={() =>
-                      multiple(task.id)
-                        ? onEditTask(task)
-                        : selectTask(task, selected)
-                    }
-                  >
-                    <GripVertical size={14} />
-                    <div>
-                      <strong>{task.title}</strong>
-                      <small>
-                        {task.minutes} 分钟估时 ·{" "}
-                        {blockById(task.id)
-                          ? "已安排"
-                          : task.date || "未定日期"}
-                      </small>
-                    </div>
-                    {blockById(task.id)?.locked && <LockKeyhole size={12} />}
-                  </button>
-                ))}
-                {!queue.length && (
-                  <p className="calendar-muted">
-                    这个分类里没有待办。换个筛选或新建任务。
-                  </p>
-                )}
-              </div>
-              <button className="inline-add" onClick={() => onAdd(selected)}>
-                <Plus size={15} />
-                添加任务
-              </button>
-            </div>
+          <section className="panel calendar-queue" aria-label="待安排任务">
+            <CalendarTaskPool
+              available={available}
+              goals={state.goals}
+              date={selected}
+              today={today}
+              pageSize={6}
+              onPick={(option) => selectPoolTask(option)}
+              onAdd={() => onAdd(selected)}
+              onDragTask={(event, option) =>
+                startDrag(
+                  event,
+                  option.task.id,
+                  0,
+                  option.toMove ?? null,
+                  option.minutes,
+                )
+              }
+              onDragEnd={clearDrag}
+            />
           </section>
           <section className="panel day-budget">
             <h2>{selected.slice(5)} · 已预约 / 可用</h2>
@@ -846,16 +828,11 @@ function DesktopCalendar({
                       }
                       e.preventDefault();
                       e.dataTransfer.dropEffect = "move";
-                      const task = taskById(dragRef.current.id);
-                      if (!task) return;
-                      const block = segment(dragRef.current.blockId);
                       const start = gridMinute(e);
                       setHover({
                         date: day,
                         start,
-                        end:
-                          start +
-                          (block ? block.end - block.start : task.minutes),
+                        end: start + dragRef.current.duration,
                       });
                     }}
                     onDragLeave={(e) => {
@@ -956,10 +933,15 @@ function DesktopCalendar({
                           resizing?.blockId === blockKey(block)
                             ? resizing.end
                             : block.end;
+                        const elapsedBlock = calendarBlockElapsed(
+                          block,
+                          today,
+                          minuteNow,
+                        );
                         return (
                           <div
                             key={blockKey(block)}
-                            className={`calendar-event ${task.priority} ${block.locked ? "locked" : ""}`}
+                            className={`calendar-event ${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
                             style={{
                               top: ((block.start - startHour * 60) / 60) * HOUR,
                               height: Math.max(
@@ -996,7 +978,7 @@ function DesktopCalendar({
                               onClick={() =>
                                 selectTask(task, day, undefined, block)
                               }
-                              title={`${task.title} · ${clockTime(block.start)}–${clockTime(end)}`}
+                              title={`${task.title} · ${clockTime(block.start)}–${clockTime(end)}${elapsedBlock ? " · 已过时段" : ""}`}
                             >
                               <span>
                                 {block.locked && <LockKeyhole size={11} />}
@@ -1004,6 +986,7 @@ function DesktopCalendar({
                               </span>
                               <small>
                                 {clockTime(block.start)}–{clockTime(end)}
+                                {elapsedBlock && " · 已过"}
                               </small>
                             </button>
                             {!block.locked &&
@@ -1077,28 +1060,25 @@ function DesktopCalendar({
               </button>
             </header>
             <div className="slot-tasks">
-              {state.tasks
-                .filter(
-                  (t) =>
-                    isPending(t) &&
-                    t.id !== state.session?.taskId &&
-                    !multiple(t.id) &&
-                    !blockById(t.id)?.locked &&
-                    !state.tasks.some((c) => c.execution?.parentId === t.id),
-                )
-                .map((task) => (
-                  <button
-                    className="calendar-queue-task"
-                    key={task.id}
-                    onClick={() => {
-                      picker.current?.close();
-                      selectTask(task, slot.date, slot.start);
-                    }}
-                  >
-                    <strong>{task.title}</strong>
-                    <small>{task.minutes} 分钟</small>
-                  </button>
-                ))}
+              {available.map((option) => (
+                <button
+                  type="button"
+                  className="calendar-queue-task"
+                  key={option.task.id}
+                  onClick={() => {
+                    picker.current?.close();
+                    selectPoolTask(option, slot.date, slot.start);
+                  }}
+                >
+                  <strong>{option.task.title}</strong>
+                  <small>
+                    {option.toMove ? "重排" : "剩"} {option.minutes} 分
+                  </small>
+                </button>
+              ))}
+              {!available.length && (
+                <p className="calendar-muted">暂无待安排任务</p>
+              )}
             </div>
             <button
               className="inline-add"
@@ -1140,9 +1120,9 @@ function DesktopCalendar({
               e.preventDefault();
               perform(
                 {
-                  type: "schedule",
+                  type: draft.append ? "append" : "schedule",
                   taskId: draft.taskId,
-                  blockId: draft.blockId,
+                  blockId: draft.append ? crypto.randomUUID() : draft.blockId,
                   date: draft.date,
                   start: draft.start,
                   end: draft.start + draft.duration,
@@ -1181,7 +1161,6 @@ function DesktopCalendar({
                   type="number"
                   min={5}
                   max={480}
-                  step={5}
                   value={draft.duration}
                   onChange={(e) =>
                     setDraft({ ...draft, duration: Number(e.target.value) })
@@ -1219,6 +1198,7 @@ function DesktopCalendar({
               <button
                 className="button secondary"
                 type="button"
+                disabled={draft.append}
                 onClick={() =>
                   perform(
                     {

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { stateSchema, type AppState } from "../core/model";
 import { validateWorkspace } from "../cloud/validation";
 import {
@@ -11,23 +10,14 @@ import { clockTime } from "../planning/scheduler";
 import { coachClock } from "./context";
 import { isPending } from "../core/execution";
 import { planBudget } from "./guidance";
+import { compileTaskAction } from "./task-action";
 import {
-  adviceSchema,
-  coachInputSchema,
+  proposalSchema,
+  type CoachProposal,
   type CoachAdvice,
   type CoachInput,
 } from "./schema";
 
-export const proposalSchema = z.object({
-  id: z.uuid(),
-  revision: z.number().int().nonnegative(),
-  createdAt: z.string(),
-  expiresAt: z.number(),
-  day: z.string(),
-  input: coachInputSchema,
-  advice: adviceSchema,
-});
-export type CoachProposal = z.infer<typeof proposalSchema>;
 export function compileProposal(
   state: AppState,
   proposal: CoachProposal,
@@ -48,6 +38,15 @@ export function compileProposal(
   const clock = coachClock(input.timezone, new Date(p.createdAt));
   if (currentClock.day !== p.day)
     throw new Error("日期已变化，请重新生成今天的建议。");
+  if (p.taskAction) {
+    if (input.mode !== "plan") throw new Error("任务操作仅在调整计划中可用。");
+    return compileTaskAction(
+      state,
+      p.taskAction,
+      { ...p, latestDate: input.latestDate },
+      currentClock,
+    );
+  }
   if (
     input.mode === "profile" &&
     (advice.stages.length ||

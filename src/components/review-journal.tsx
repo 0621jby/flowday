@@ -199,7 +199,7 @@ export function ReviewJournal({
     .reduce((sum, e) => sum + (e.seconds ?? 0), 0);
   return (
     <>
-      <section className="page-heading">
+      <section className="page-heading journal-heading">
         <div>
           <div className="eyebrow">停一停，也是一种前进</div>
           <h1>
@@ -211,33 +211,44 @@ export function ReviewJournal({
         </div>
       </section>
       <div className="journal-navigation">
-        <button
-          className="icon-btn"
-          aria-label="前一天复盘"
-          onClick={() => select(addDays(date, -1))}
-        >
-          <ChevronLeft size={18} />
-        </button>
-        <input
-          aria-label="查看复盘日期"
-          type="date"
-          max={today}
-          value={date}
-          onChange={(e) => {
-            if (e.target.value) select(e.target.value);
-          }}
-        />
-        <button
-          className="icon-btn"
-          aria-label="后一天复盘"
-          disabled={date >= today}
-          onClick={() => select(addDays(date, 1))}
-        >
-          <ChevronRight size={18} />
-        </button>
-        <button className="button secondary" onClick={() => select(today)}>
-          回到今天
-        </button>
+        <div className="journal-date-controls">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="前一天复盘"
+            onClick={() => select(addDays(date, -1))}
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <input
+            aria-label="查看复盘日期"
+            type="date"
+            max={today}
+            value={date}
+            onChange={(e) => {
+              if (e.target.value) select(e.target.value);
+            }}
+          />
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="后一天复盘"
+            disabled={date >= today}
+            onClick={() => select(addDays(date, 1))}
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+        {date !== today && (
+          <button
+            type="button"
+            className="text-button journal-today"
+            aria-label="回到今天"
+            onClick={() => select(today)}
+          >
+            今天
+          </button>
+        )}
         <span role="status">
           {dirty
             ? "有未保存的修改"
@@ -245,6 +256,15 @@ export function ReviewJournal({
               ? "已保存 · 可继续编辑"
               : "这一天还没有复盘"}
         </span>
+        <button
+          type="button"
+          className="button primary journal-save"
+          onClick={() => void save()}
+          disabled={loading}
+        >
+          <Check size={16} />
+          保存复盘
+        </button>
       </div>
       {pending && (
         <div className="journal-warning" role="alert">
@@ -329,17 +349,6 @@ export function ReviewJournal({
             value={drawing}
             onChange={setDrawing}
           />
-          <div className="form-footer">
-            <span className="muted">只写给自己，不必完美。</span>
-            <button
-              className="button primary"
-              onClick={save}
-              disabled={loading}
-            >
-              <Check size={16} />
-              保存复盘
-            </button>
-          </div>
           <p className="journal-storage">
             {cloud
               ? "历史复盘会保存在当前账户，可按日期回看和编辑。建议定期在设置中导出备份。"

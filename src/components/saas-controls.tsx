@@ -47,16 +47,14 @@ export function useAccess(account?: Account) {
 
 export function DataControls({
   account,
-  state,
+  revision,
   access,
-  update,
   hasPending,
   onClear,
 }: {
   account?: Account;
-  state: AppState;
+  revision: number;
   access: CloudAccess | null;
-  update: UpdateWorkspace;
   hasPending: boolean;
   onClear: () => Promise<boolean>;
 }) {
@@ -64,9 +62,10 @@ export function DataControls({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const phrase = action === "clear" ? "清空云端数据" : "永久删除账户";
+  if (!account) return null;
   return (
     <section className="panel cloud-panel">
-      <h2>数据与 AI 权限</h2>
+      <h2>云端数据</h2>
       {account && (
         <p>
           {access
@@ -87,21 +86,6 @@ export function DataControls({
             : ""}
         </p>
       )}
-      <label className="execution-check">
-        <input
-          type="checkbox"
-          checked={state.settings.aiEnabled !== false}
-          onChange={(e) => {
-            const aiEnabled = e.target.checked;
-            void update((s) => ({
-              ...s,
-              settings: { ...s.settings, aiEnabled },
-            }));
-          }}
-        />
-        允许使用 AI 教练
-      </label>
-      <p className="muted">成长统计与复盘分享权限在执行节奏设置中单独管理。</p>
       {account && (
         <>
           <div className="cloud-actions">
@@ -179,7 +163,7 @@ export function DataControls({
                     body: JSON.stringify({
                       action,
                       phrase,
-                      revision: state.revision,
+                      revision,
                       ...(action === "delete" && {
                         password: form.get("password"),
                       }),
