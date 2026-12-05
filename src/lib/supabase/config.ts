@@ -1,6 +1,14 @@
 export function cloudConfig() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  // Read at server startup so one build can serve either demo or cloud deployments.
+  const runtime = process.env;
+  const url: string | undefined = Reflect.get(
+    runtime,
+    "NEXT_PUBLIC_SUPABASE_URL",
+  );
+  const key: string | undefined = Reflect.get(
+    runtime,
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+  );
   if (process.env.FLOWDAY_REQUIRE_CLOUD === "1") {
     const origin = new URL(process.env.APP_ORIGIN ?? "");
     if (origin.protocol !== "https:" || origin.origin !== process.env.APP_ORIGIN)

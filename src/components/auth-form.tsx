@@ -61,6 +61,8 @@ export function AuthForm({ configured }: { configured: boolean }) {
               </button>
             </div>
             <form
+              data-pwa-watch-form
+              data-pwa-update-blocked={busy ? "" : undefined}
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (busy) return;

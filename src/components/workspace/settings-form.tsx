@@ -7,14 +7,17 @@ export function SettingsForm({
   onSave,
 }: {
   state: AppState;
-  onSave: (settings: AppState["settings"]) => void;
+  onSave: (settings: AppState["settings"]) => Promise<boolean>;
 }) {
   const [message, setMessage] = useState("");
+  const [dirty, setDirty] = useState(false);
   return (
     <section className="panel settings-panel">
       <h2>基本偏好</h2>
       <form
-        onSubmit={(e) => {
+        data-pwa-update-blocked={dirty ? "" : undefined}
+        onChange={() => setDirty(true)}
+        onSubmit={async (e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
           const dayStart = Number(data.get("dayStart")),
@@ -36,14 +39,17 @@ export function SettingsForm({
             return;
           }
           setMessage("");
-          onSave({
-            ...state.settings,
-            name,
-            dayStart,
-            dayEnd,
-            capacity,
-            bufferPercent: Number(data.get("bufferPercent")),
-          });
+          if (
+            await onSave({
+              ...state.settings,
+              name,
+              dayStart,
+              dayEnd,
+              capacity,
+              bufferPercent: Number(data.get("bufferPercent")),
+            })
+          )
+            setDirty(false);
         }}
       >
         <div className="form-grid">

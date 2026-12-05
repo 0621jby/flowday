@@ -918,6 +918,7 @@ export function GrowthPreferences({
         </label>
         <form
           key={`${date}-${day.start}-${day.end}-${day.capacity}`}
+          data-pwa-watch-form
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);

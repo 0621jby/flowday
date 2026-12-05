@@ -222,7 +222,7 @@ test.describe("mobile calendar", () => {
     ).toHaveCount(0);
   });
 
-  test("applies one day's arrangement to two dates after editing the preview", async ({
+  test("applies one day's arrangement with existing tasks and a copied task", async ({
     page,
   }) => {
     await prepare(page, (state) => {
@@ -265,7 +265,9 @@ test.describe("mobile calendar", () => {
     const dialog = page.getByRole("dialog", { name: "套用日历安排" });
     await dialog.getByRole("button", { name: "2026-11-27", exact: true }).tap();
     await dialog.getByRole("button", { name: "2026-11-28", exact: true }).tap();
-    await dialog.getByRole("button", { name: "预览 2 天安排" }).tap();
+    await dialog.getByLabel("选择其他日期").fill("2026-12-08");
+    await dialog.getByRole("button", { name: "预览 3 天安排" }).tap();
+    await expect(dialog.getByLabel(/2026-12-08.*任务/)).toHaveValue("copy");
     await expect(dialog.getByText(/与固定时段「固定课程」冲突/)).toBeVisible();
     await dialog.getByLabel(/2026-11-27.*开始时间/).fill("10:00");
     await expect(dialog.getByText(/与固定时段「固定课程」冲突/)).toHaveCount(0);
@@ -274,7 +276,7 @@ test.describe("mobile calendar", () => {
         () => JSON.parse(localStorage.getItem("flowday.workspace.v1")!).blocks,
       );
     expect(await readBlocks()).toHaveLength(1);
-    await dialog.getByRole("button", { name: "确认安排 2 项" }).tap();
+    await dialog.getByRole("button", { name: "确认安排 3 项" }).tap();
     await expect(dialog).toBeHidden();
     expect(await readBlocks()).toEqual([
       expect.objectContaining({
@@ -292,6 +294,12 @@ test.describe("mobile calendar", () => {
       expect.objectContaining({
         taskId: "next-b",
         date: "2026-11-28",
+        start: 540,
+        end: 600,
+      }),
+      expect.objectContaining({
+        taskId: expect.any(String),
+        date: "2026-12-08",
         start: 540,
         end: 600,
       }),

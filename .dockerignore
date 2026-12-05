@@ -6,6 +6,9 @@
 !tsconfig.json
 !src/
 !src/**
+!public/
+!public/pwa/
+!public/pwa/**
 !supabase/
 !supabase/migrations/
 !supabase/migrations/*.sql

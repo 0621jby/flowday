@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#28513c">
+  <title>FlowDay · 当前离线</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center;
+      padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+        max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+      font: 16px/1.6 system-ui, sans-serif; color: #28362f; background: #f8f9f6; }
+    main { width: min(100%, 400px); padding: clamp(24px, 6vw, 36px); border: 1px solid #dfe6db;
+      border-radius: 18px; background: #fff; box-shadow: 0 12px 38px #24432e09; }
+    .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; font-size: 17px; font-weight: 700; color: #28513c; }
+    h1 { margin: 0; font-size: 26px; line-height: 1.3; }
+    p { margin: 12px 0 24px; font-size: 14px; color: #536657; }
+    a { display: inline-grid; place-items: center; min-height: 44px; padding: 0 16px;
+      border-radius: 8px; background: #28513c; color: #fff; text-decoration: none; }
+  </style>
+  <main>
+    <div class="brand"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#2c503d"/><path d="M20 43C11 23 32 22 45 14c4 23-4 36-22 29m-4 6 21-25" fill="none" stroke="#e8f0d8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>FlowDay</div>
+    <h1>当前离线</h1>
+    <p>联网后即可打开工作区并同步待保存的更改。</p>
+    <a href="/">重新连接</a>
+  </main>
+  <script>window.addEventListener("online", function () { location.replace("/"); }, { once: true });</script>
+</html>

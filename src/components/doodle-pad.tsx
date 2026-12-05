@@ -43,7 +43,10 @@ export function DoodlePad({
     change([...value, stroke]);
   }
   return (
-    <section className="doodle-section">
+    <section
+      className="doodle-section"
+      data-pwa-update-blocked={active ? "" : undefined}
+    >
       <div className="doodle-heading">
         <div>
           <h3>

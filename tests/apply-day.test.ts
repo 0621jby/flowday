@@ -104,4 +104,43 @@ describe("one-time multi-day schedule application", () => {
     );
     expect(state.blocks).toHaveLength(1);
   });
+
+  it("copies a source task with multiple time blocks once per target date when no match exists", () => {
+    const state = fixture();
+    state.tasks = [
+      { ...state.tasks[0], status: "done", completedAt: now.toISOString() },
+    ];
+    state.blocks.push({
+      id: "source-afternoon",
+      taskId: "t1",
+      date: source,
+      start: 840,
+      end: 900,
+    });
+    const preview = previewDayApply(
+      state,
+      source,
+      [wednesday, thursday],
+      {},
+      now,
+      true,
+    );
+    expect(preview.rows.every((row) => !!row.copy)).toBe(true);
+    const applied = confirmDayApply(state, preview, now);
+    for (const date of [wednesday, thursday]) {
+      const copies = applied.tasks.filter((task) => task.date === date);
+      expect(copies).toHaveLength(1);
+      expect(copies[0]).toMatchObject({
+        title: state.tasks[0].title,
+        status: "todo",
+        completedAt: null,
+      });
+      expect(
+        applied.blocks
+          .filter((block) => block.taskId === copies[0].id)
+          .map((block) => block.start),
+      ).toEqual([540, 840]);
+    }
+    expect(applied.blocks.slice(0, 2)).toEqual(state.blocks);
+  });
 });

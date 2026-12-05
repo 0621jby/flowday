@@ -40,6 +40,14 @@ export function ApplyCalendarDay({
   const choices = [...new Set([...nextDays, ...dates])].sort();
   const stale = !!preview && preview.revision !== state.revision;
   const count = preview?.rows.filter((row) => row.taskId).length ?? 0;
+  const targets =
+    candidate &&
+    candidate >= today &&
+    candidate !== source &&
+    !dates.includes(candidate) &&
+    dates.length < maxApplyDays
+      ? [...dates, candidate]
+      : dates;
 
   useEffect(() => {
     const modal = dialog.current;
@@ -71,9 +79,18 @@ export function ApplyCalendarDay({
     }
     setDates([...dates, date]);
   }
-  function generate(nextEdits = edits) {
+  function generate(nextEdits = edits, targetDates = dates) {
     try {
-      const next = previewDayApply(state, source, dates, nextEdits);
+      const next = previewDayApply(
+        state,
+        source,
+        targetDates,
+        nextEdits,
+        new Date(),
+        true,
+      );
+      setDates(targetDates);
+      setCandidate("");
       setEdits(nextEdits);
       setPreview(next);
       setError("");
@@ -87,7 +104,6 @@ export function ApplyCalendarDay({
     setBusy(true);
     setError("");
     try {
-      confirmDayApply(state, preview);
       if (await update((current) => confirmDayApply(current, preview))) {
         setOpen(false);
         onApplied(count, state);
@@ -197,12 +213,14 @@ export function ApplyCalendarDay({
                     .map((row) => {
                       const edit = edits[row.id];
                       const choice =
-                        edit?.taskId === null
-                          ? "skip"
-                          : (edit?.taskId ?? row.taskId ?? "");
+                        edit?.copy || row.copy
+                          ? "copy"
+                          : edit?.taskId === null
+                            ? "skip"
+                            : (edit?.taskId ?? row.taskId ?? "");
                       return (
                         <div className="calendar-apply-row" key={row.id}>
-                          <strong>{row.label}</strong>
+                          <strong>{row.originalTitle}</strong>
                           <TimeInput
                             aria-label={`${day} ${row.label} 开始时间`}
                             value={clockTime(row.start)}
@@ -230,15 +248,22 @@ export function ApplyCalendarDay({
                                 ...edits,
                                 [row.id]: {
                                   ...edit,
+                                  copy: id === "copy",
                                   taskId:
-                                    id === "skip" ? null : id || undefined,
+                                    id === "skip"
+                                      ? null
+                                      : id === "copy"
+                                        ? undefined
+                                        : id || undefined,
                                 },
                               });
                             }}
                           >
                             <option value="">自动匹配任务</option>
+                            <option value="copy">新建同名任务</option>
                             {choice &&
                               choice !== "skip" &&
+                              choice !== "copy" &&
                               !row.options.some(
                                 (item) => item.id === choice,
                               ) && (
@@ -305,10 +330,12 @@ export function ApplyCalendarDay({
                 <button
                   type="button"
                   className="button primary"
-                  disabled={!dates.length}
-                  onClick={() => generate()}
+                  disabled={!targets.length}
+                  onClick={() => generate(edits, targets)}
                 >
-                  预览 {dates.length || ""} 天安排
+                  {targets.length
+                    ? `预览 ${targets.length} 天安排`
+                    : "预览安排"}
                 </button>
               )}
             </div>

@@ -40,8 +40,15 @@ export function useWorkspace(account?: Account) {
   const uncertain = useRef(false);
   const pendingRef = useRef<DeltaRequest | null>(null);
   const [pending, setPending] = useState<DeltaRequest | null>(null);
+  const [calendarDraft, setCalendarDraft] = useState<AppState | null>(null);
+  const [calendarSyncing, setCalendarSyncing] = useState(false);
+  const calendarView = useRef<AppState | null>(null);
+  const calendarOffset = useRef(0);
+  const calendarAttempted = useRef(false);
+  const calendarWrite = useRef<Promise<boolean> | null>(null);
   const [conflict, setConflict] = useState(false);
   const [online, setOnline] = useState(true);
+  const retryAfterReconnect = useRef(true);
   const [syncIssue, setSyncIssue] = useState(false);
   const pendingKey = account ? `flowday.pending.${account.id}` : "";
   const current = useRef<AppState | null>(null);
@@ -153,17 +160,17 @@ export function useWorkspace(account?: Account) {
     };
   }, [draftPrefix, flushTasks, readDrafts]);
   const remember = useCallback(
-    (operation: DeltaRequest | null) => {
-      pendingRef.current = operation;
-      setPending(operation);
-      if (!pendingKey) return;
+    (operation: DeltaRequest | null, requireStorage = false) => {
       try {
-        if (operation)
+        if (pendingKey && operation)
           sessionStorage.setItem(pendingKey, JSON.stringify(operation));
-        else sessionStorage.removeItem(pendingKey);
-      } catch {
+        else if (pendingKey) sessionStorage.removeItem(pendingKey);
+      } catch (error) {
+        if (requireStorage) throw error;
         /* Keep the pending operation in memory if tab storage is unavailable. */
       }
+      pendingRef.current = operation;
+      setPending(operation);
     },
     [pendingKey],
   );
@@ -254,7 +261,7 @@ export function useWorkspace(account?: Account) {
         !active ||
         running ||
         busy.current ||
-        pendingRef.current ||
+        (current.current && pendingRef.current) ||
         document.hidden ||
         !navigator.onLine
       )
@@ -267,7 +274,7 @@ export function useWorkspace(account?: Account) {
         if (
           active &&
           !busy.current &&
-          !pendingRef.current &&
+          (!base || !pendingRef.current) &&
           current.current === base &&
           (!base || next.revision >= base.revision)
         ) {
@@ -337,9 +344,13 @@ export function useWorkspace(account?: Account) {
     }
   }, [account, apply]);
   const savePending = useCallback(
-    async (operation: DeltaRequest, next?: AppState) => {
+    async (operation: DeltaRequest, next?: AppState, keepRejected = false) => {
       if (!account) return false;
       remember(operation);
+      if (!navigator.onLine) {
+        setError("当前离线，更改已暂存，联网后会重试。");
+        return false;
+      }
       try {
         const receipt = await patchCloud(account, operation);
         const original = current.current;
@@ -360,7 +371,11 @@ export function useWorkspace(account?: Account) {
       } catch (error) {
         const clientError = error instanceof CloudError ? error : null;
         setConflict(clientError?.status === 409);
-        if (clientError && [400, 403, 413, 415].includes(clientError.status))
+        if (
+          !keepRejected &&
+          clientError &&
+          [400, 403, 413, 415].includes(clientError.status)
+        )
           remember(null);
         setError(
           clientError?.message ??
@@ -371,7 +386,45 @@ export function useWorkspace(account?: Account) {
     },
     [account, apply, remember],
   );
+  const flushCalendar = useCallback(() => {
+    if (calendarWrite.current) return calendarWrite.current;
+    const draft = calendarView.current;
+    const request = pendingRef.current;
+    if (!draft || !request || busy.current || !navigator.onLine)
+      return Promise.resolve(false);
+    busy.current = true;
+    calendarAttempted.current = true;
+    setCalendarSyncing(true);
+    const saving = savePending(request, undefined, true)
+      .then((saved) => {
+        if (saved) {
+          const revision = current.current!.revision;
+          // Retain calendar undo and editor versions after one batch is acknowledged.
+          calendarOffset.current =
+            draft.revision +
+            Number(revision !== request.revision + 1) -
+            revision;
+          calendarView.current = null;
+          setCalendarDraft(null);
+          calendarAttempted.current = false;
+        }
+        return saved;
+      })
+      .finally(() => {
+        busy.current = false;
+        calendarWrite.current = null;
+        setCalendarSyncing(false);
+      });
+    calendarWrite.current = saving;
+    return saving;
+  }, [savePending]);
+  useEffect(() => {
+    if (!calendarDraft || !online || calendarAttempted.current) return;
+    const timer = window.setTimeout(() => void flushCalendar(), 4000);
+    return () => window.clearTimeout(timer);
+  }, [calendarDraft, flushCalendar, online]);
   const retry = useCallback(async () => {
+    if (calendarView.current) return flushCalendar();
     if (!pendingRef.current || busy.current) return false;
     busy.current = true;
     setSaving(true);
@@ -381,9 +434,48 @@ export function useWorkspace(account?: Account) {
       busy.current = false;
       setSaving(false);
     }
-  }, [savePending]);
+  }, [flushCalendar, savePending]);
+  useEffect(() => {
+    if (!account) return;
+    if (!online) {
+      retryAfterReconnect.current = true;
+      return;
+    }
+    if (
+      !retryAfterReconnect.current ||
+      !state ||
+      saving ||
+      calendarSyncing ||
+      busy.current
+    )
+      return;
+    // Only retry once on opening a recovered tab or reconnecting. A conflict
+    // still requires the existing explicit resolution flow.
+    retryAfterReconnect.current = false;
+    if (pending && !conflict)
+      void retry().then((saved) => {
+        if (saved) void flushTasks();
+      });
+  }, [
+    account,
+    calendarSyncing,
+    conflict,
+    flushTasks,
+    online,
+    pending,
+    retry,
+    saving,
+    state,
+  ]);
   const discardPending = useCallback(() => {
     if (busy.current) return;
+    if (calendarView.current && current.current) {
+      calendarOffset.current =
+        calendarView.current.revision + 1 - current.current.revision;
+      calendarAttempted.current = false;
+      calendarView.current = null;
+      setCalendarDraft(null);
+    }
     remember(null);
     setConflict(false);
     setError("");
@@ -505,9 +597,78 @@ export function useWorkspace(account?: Account) {
     },
     [account, apply],
   );
+  const calendarState = useMemo(() => {
+    if (calendarDraft) return calendarDraft;
+    if (!state || !calendarOffset.current) return state;
+    return { ...state, revision: state.revision + calendarOffset.current };
+  }, [calendarDraft, state]);
+  const updateCalendar = useCallback(
+    async (change: (s: AppState) => AppState) => {
+      if (!account) return update(change);
+      if (calendarWrite.current) await calendarWrite.current;
+      const base = current.current;
+      const draft = calendarView.current;
+      if (
+        !base ||
+        busy.current ||
+        uncertain.current ||
+        (pendingRef.current && (!draft || calendarAttempted.current))
+      ) {
+        setError("请先处理待同步的更改，再继续安排。");
+        return false;
+      }
+      try {
+        const previous = draft ?? {
+          ...base,
+          revision: base.revision + calendarOffset.current,
+        };
+        if (previous.revision !== calendarState?.revision)
+          throw new Error("日历已更新，请重新确认这段时间。");
+        const next = recordPlanChanges(
+          previous,
+          change(structuredClone(previous)),
+        );
+        next.executionVersion = 1;
+        validateExecutionData(next);
+        const changes = workspaceDelta(base, next);
+        if (!Object.values(changes).some((value) => value !== undefined)) {
+          // An edit and its undo may cancel before the upload starts.
+          if (draft) {
+            calendarOffset.current = previous.revision + 1 - base.revision;
+            remember(null);
+            calendarView.current = null;
+            setCalendarDraft(null);
+          }
+          return true;
+        }
+        remember(
+          { revision: base.revision, mutationId: crypto.randomUUID(), changes },
+          true,
+        );
+        const visible = { ...next, revision: previous.revision + 1 };
+        calendarView.current = visible;
+        setCalendarDraft(visible);
+        setError("");
+        return true;
+      } catch (problem) {
+        setError(
+          problem instanceof DOMException
+            ? "本机无法暂存本次安排，请检查浏览器存储后重试。"
+            : problem instanceof Error
+              ? problem.message
+              : "保存未成功，请重试。",
+        );
+        return false;
+      }
+    },
+    [account, calendarState, remember, update],
+  );
   return {
     state: displayedState,
-    confirmedState: state,
+    calendarState,
+    calendarDraft: !!calendarDraft,
+    calendarSyncing,
+    updateCalendar,
     taskDrafts,
     taskSyncError,
     queueTask,

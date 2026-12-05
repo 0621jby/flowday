@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY next.config.ts next-env.d.ts tsconfig.json ./
 COPY src ./src
+COPY public/pwa ./public/pwa
 RUN npm run build
 
 FROM node:24-bookworm-slim
@@ -14,6 +15,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3100 FLO
 LABEL org.opencontainers.image.revision=${FLOWDAY_RELEASE}
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public/pwa ./public/pwa
 COPY --chown=node:node supabase/migrations ./migrations
 USER node
 EXPOSE 3100

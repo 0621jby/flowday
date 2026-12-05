@@ -51,6 +51,27 @@ jobs:
             sleep 3
           done
           docker exec flowday-smoke node -e 'Promise.all([fetch("http://127.0.0.1:3100/api/health").then(r=>r.json()),fetch("http://127.0.0.1:3100/")]).then(([h,r])=>{if(h.release!==process.env.FLOWDAY_RELEASE||h.mode!=="local"||!r.ok) process.exit(1)}).catch(()=>process.exit(1))'
+          docker exec -i flowday-smoke node --input-type=module <<'JS'
+          const origin = "http://127.0.0.1:3100";
+          const files = [
+            ["/manifest.webmanifest", "application/manifest+json"],
+            ["/sw.js", "javascript"],
+            ["/pwa/worker.js", "javascript"],
+            ["/pwa/offline.html", "text/html"],
+            ["/pwa/icon-192.png", "image/png"],
+            ["/pwa/icon-512.png", "image/png"],
+            ["/pwa/maskable-512.png", "image/png"],
+            ["/pwa/apple-touch-icon.png", "image/png"],
+            ["/pwa/favicon-32.png", "image/png"],
+          ];
+          for (const [path, type] of files) {
+            const response = await fetch(origin + path);
+            if (!response.ok || !response.headers.get("content-type")?.includes(type))
+              throw new Error(`Invalid PWA asset: ${path}`);
+            if (path === "/sw.js" && !response.headers.get("cache-control")?.includes("no-store"))
+              throw new Error("The service worker must be revalidated on update checks");
+          }
+          JS
       - name: Publish tested image
         if: github.ref == 'refs/heads/main' && vars.FLOWDAY_PUBLISH_IMAGE == '1'
         env:

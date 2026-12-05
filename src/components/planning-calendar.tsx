@@ -246,19 +246,9 @@ function DesktopCalendar({
         setMessage("");
         setDraft(null);
         setAuto(null);
-        notify(
-          change.type === "lock"
-            ? change.locked
-              ? "时间块已锁定"
-              : "时间块已解锁"
-            : change.type === "unschedule"
-              ? "已取消时间安排，任务和日期仍保留"
-              : canUndo
-                ? "安排已保存，可撤销上一步"
-                : "安排已保存",
-        );
         return true;
       }
+      setMessage("尚未保存这段安排，请查看同步状态后重试。");
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -593,7 +583,10 @@ function DesktopCalendar({
           </button>
         </div>
       )}
-      <div className="calendar-layout">
+      <div
+        className="calendar-layout"
+        data-pwa-update-blocked={resizing ? "" : undefined}
+      >
         <aside className="calendar-side">
           <section className="panel calendar-queue" aria-label="待安排任务">
             <CalendarTaskPool
@@ -1262,6 +1255,7 @@ function DesktopCalendar({
       {auto && (
         <section
           className="panel calendar-auto"
+          data-pwa-update-blocked
           aria-label="自动安排预览"
           ref={autoRef}
         >

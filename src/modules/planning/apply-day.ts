@@ -13,7 +13,7 @@ export const maxApplyDays = 14;
 
 export type DayApplyEdits = Record<
   string,
-  { start?: number; taskId?: string | null }
+  { start?: number; taskId?: string | null; copy?: boolean }
 >;
 type DayApplyRow = {
   id: string;
@@ -22,6 +22,8 @@ type DayApplyRow = {
   start: number;
   end: number;
   taskId?: string;
+  originalTitle: string;
+  copy?: { task: Task; blockId: string };
   options: Task[];
   issue?: string;
 };
@@ -32,6 +34,7 @@ export function previewDayApply(
   dates: string[],
   edits: DayApplyEdits = {},
   now = new Date(),
+  copyMissing = false,
 ) {
   parseDay(source);
   const today = localDate(now);
@@ -68,6 +71,7 @@ export function previewDayApply(
     Object.values(edits).map((edit) => edit.taskId),
   );
   const used = new Set<string>();
+  const copied = new Map<string, Task>();
   let working = state;
   const rows: DayApplyRow[] = [];
   for (const date of days) {
@@ -105,9 +109,17 @@ export function previewDayApply(
               b.execution?.dueDate || "9999-12-31",
             ),
         );
-      const row: DayApplyRow = { id, date, label, start, end, options };
+      const row: DayApplyRow = {
+        id,
+        date,
+        label,
+        start,
+        end,
+        options,
+        originalTitle: origin.title,
+      };
       rows.push(row);
-      if (chosen === null) {
+      if (chosen === null && !edits[id]?.copy) {
         row.issue = "已跳过";
         continue;
       }
@@ -117,9 +129,11 @@ export function previewDayApply(
         row.issue = (error as Error).message;
         continue;
       }
-      const candidates = chosen
-        ? options.filter((task) => task.id === chosen)
-        : options;
+      const candidates = edits[id]?.copy
+        ? []
+        : chosen
+          ? options.filter((task) => task.id === chosen)
+          : options;
       for (const task of candidates) {
         try {
           working = applyCalendarChange(
@@ -132,6 +146,28 @@ export function previewDayApply(
           used.add(task.id);
           break;
         } catch (error) {
+          row.issue = (error as Error).message;
+        }
+      }
+      if (!row.taskId && (edits[id]?.copy || (copyMissing && !chosen))) {
+        const key = JSON.stringify([date, origin.id]);
+        const task: Task = copied.get(key) ?? {
+          ...origin,
+          id: crypto.randomUUID(),
+          date,
+          status: "todo",
+          createdAt: now.toISOString(),
+          completedAt: null,
+          execution: kind ? { kind } : undefined,
+        };
+        row.copy = { task, blockId: crypto.randomUUID() };
+        try {
+          working = applyCopy(working, row.copy, row, now);
+          copied.set(key, task);
+          row.taskId = task.id;
+          row.issue = undefined;
+        } catch (error) {
+          row.copy = undefined;
           row.issue = (error as Error).message;
         }
       }
@@ -148,6 +184,22 @@ export function previewDayApply(
 
 export type DayApplyPreview = ReturnType<typeof previewDayApply>;
 
+function applyCopy(
+  state: AppState,
+  { task, blockId }: NonNullable<DayApplyRow["copy"]>,
+  { date, start, end }: DayApplyRow,
+  now: Date,
+) {
+  const next = state.tasks.some((entry) => entry.id === task.id)
+    ? state
+    : { ...state, tasks: [...state.tasks, task] };
+  return applyCalendarChange(
+    next,
+    { type: "append", blockId, taskId: task.id, date, start, end },
+    now,
+  );
+}
+
 export function confirmDayApply(
   state: AppState,
   preview: DayApplyPreview,
@@ -159,6 +211,12 @@ export function confirmDayApply(
   const assigned = new Set(state.blocks.map((block) => block.taskId));
   for (const row of preview.rows) {
     if (!row.taskId) continue;
+    if (row.copy) {
+      if (state.tasks.some((task) => task.id === row.copy?.task.id))
+        throw new Error("这份安排已套用，请重新预览。");
+      next = applyCopy(next, row.copy, row, now);
+      continue;
+    }
     if (assigned.has(row.taskId))
       throw new Error("有任务已被安排，请重新预览。");
     next = applyCalendarChange(

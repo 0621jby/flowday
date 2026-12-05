@@ -88,6 +88,17 @@ export function ReviewJournal({
   useEffect(() => {
     const incoming = state.reviews.find((r) => r.date === date);
     if (account && date !== today && !incoming) return;
+    if (
+      dirty &&
+      incoming?.text === text &&
+      incoming.mood === mood &&
+      JSON.stringify(incoming.drawing ?? []) === JSON.stringify(drawing)
+    ) {
+      setBaseline(incoming);
+      setBaselineRevision(state.revision);
+      setError("");
+      return;
+    }
     if (!dirty && JSON.stringify(incoming) !== JSON.stringify(baseline)) {
       setText(incoming?.text ?? "");
       setMood(incoming?.mood ?? 2);
@@ -96,7 +107,18 @@ export function ReviewJournal({
       setBaselineRevision(state.revision);
       setPadVersion((v) => v + 1);
     }
-  }, [state.reviews, state.revision, date, dirty, baseline, account, today]);
+  }, [
+    state.reviews,
+    state.revision,
+    date,
+    dirty,
+    baseline,
+    account,
+    today,
+    text,
+    mood,
+    drawing,
+  ]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -210,7 +232,10 @@ export function ReviewJournal({
           <p>文字、心情或一幅小画。选择适合你的表达方式。</p>
         </div>
       </section>
-      <div className="journal-navigation">
+      <div
+        className="journal-navigation"
+        data-pwa-update-blocked={dirty || loading ? "" : undefined}
+      >
         <div className="journal-date-controls">
           <button
             type="button"

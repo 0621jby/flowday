@@ -144,6 +144,7 @@ export function DataControls({
             <form
               key={action}
               className="execution-hint"
+              data-pwa-update-blocked
               onSubmit={async (event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);

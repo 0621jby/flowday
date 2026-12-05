@@ -85,6 +85,7 @@ import { Modal } from "./workspace/dialog";
 import { TaskForm } from "./workspace/task-form";
 import { GoalForm } from "./workspace/goal-form";
 import { SettingsForm } from "./workspace/settings-form";
+import { InstallFlowDay } from "./pwa";
 
 type View =
   "today" | "tasks" | "plan" | "goals" | "review" | "insights" | "settings";
@@ -123,7 +124,10 @@ function Empty({
 export function Workspace({ account }: { account?: Account }) {
   const {
     state,
-    confirmedState,
+    calendarState,
+    calendarDraft,
+    calendarSyncing,
+    updateCalendar,
     update,
     error,
     setError,
@@ -224,8 +228,23 @@ export function Workspace({ account }: { account?: Account }) {
   const [deleteTask, setDeleteTask] = useState<Task | null>(null);
   const today = localDate(new Date(now));
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    let timer: number | undefined;
+    const syncClock = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 1000);
+    };
+    syncClock();
+    document.addEventListener("visibilitychange", syncClock);
+    window.addEventListener("pageshow", syncClock);
+    window.addEventListener("focus", syncClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncClock);
+      window.removeEventListener("pageshow", syncClock);
+      window.removeEventListener("focus", syncClock);
+    };
   }, []);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -283,9 +302,14 @@ export function Workspace({ account }: { account?: Account }) {
       taskOrder,
     );
   }, [tasks, view, filter, goalFilter, query, taskOrder]);
+  const updateBlocked =
+    saving || !!pending || taskDrafts.length > 0 || !!state?.session?.running;
   if (!ready)
     return (
-      <div className="loading">
+      <div
+        className="loading"
+        data-pwa-update-blocked={updateBlocked ? "" : undefined}
+      >
         <span className="brand-mark">
           <Leaf />
         </span>
@@ -296,7 +320,10 @@ export function Workspace({ account }: { account?: Account }) {
     );
   if (!state)
     return (
-      <main className="loading">
+      <main
+        className="loading"
+        data-pwa-update-blocked={updateBlocked ? "" : undefined}
+      >
         <h2>数据需要检查</h2>
         <p>{error}</p>
         <p>请保留浏览器中的 flowday.workspace.v1 数据，不要清除存储。</p>
@@ -477,7 +504,12 @@ export function Workspace({ account }: { account?: Account }) {
           正在保存，请稍候…
         </div>
       )}
-      <div className="app-shell" inert={saving} aria-busy={saving}>
+      <div
+        className="app-shell"
+        inert={saving}
+        aria-busy={saving}
+        data-pwa-update-blocked={updateBlocked ? "" : undefined}
+      >
         <aside className="sidebar">
           <a
             className="brand"
@@ -553,20 +585,31 @@ export function Workspace({ account }: { account?: Account }) {
               <MessageCircle size={15} aria-hidden="true" /> 反馈
             </button>
             <div className="topbar-actions">
-              <span className="local-badge">
+              <span
+                className="local-badge"
+                data-calendar-sync={calendarDraft || undefined}
+              >
                 <span aria-hidden="true" />
                 <span className="sync-label">
                   {saving
                     ? "正在保存…"
-                    : error
-                      ? "请检查保存状态"
-                      : account
-                        ? taskDrafts.length
-                          ? online && !taskSyncError
-                            ? "同步任务中…"
-                            : "有任务待同步"
-                          : "云端已同步"
-                        : "本地已保存"}
+                    : account && !online
+                      ? "离线 · 未同步"
+                      : error || syncIssue
+                        ? "请检查保存状态"
+                        : calendarSyncing
+                          ? "同步中…"
+                          : calendarDraft
+                            ? "安排待同步"
+                            : pending
+                              ? "请检查保存状态"
+                              : account
+                                ? taskDrafts.length
+                                  ? online && !taskSyncError
+                                    ? "同步任务中…"
+                                    : "有任务待同步"
+                                  : "云端已同步"
+                                : "本地已保存"}
                 </span>
               </span>
               <button
@@ -666,71 +709,74 @@ export function Workspace({ account }: { account?: Account }) {
                 </button>
               </section>
             )}
-            {account && (!online || pending || syncIssue) && (
-              <section
-                className="soft-note execution-load"
-                aria-label="云端保存状态"
-              >
-                <span role="status">
-                  {conflict
-                    ? "检测到云端版本冲突。可以导出未保存变更，再同步云端。"
-                    : !online
-                      ? "当前离线。云端原有数据仍保留。"
+            {account &&
+              (syncIssue ||
+                (pending && (!calendarDraft || !online || error))) && (
+                <section
+                  className="soft-note execution-load"
+                  aria-label="云端保存状态"
+                >
+                  <span role="status">
+                    {conflict
+                      ? "检测到云端版本冲突。可以导出未保存变更，再同步云端。"
                       : pending
-                        ? "有一笔保存尚待确认。"
+                        ? online
+                          ? "有一笔保存尚待确认。"
+                          : "待保存的更改已保留在此窗口，联网后会重试。"
                         : "自动同步暂未连接，当前保留最近一次读取的数据。"}
-                </span>
-                {!pending && online && syncIssue && (
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => void refresh()}
-                  >
-                    重试同步
-                  </button>
-                )}
-                {pending && (
-                  <>
+                  </span>
+                  {!pending && online && syncIssue && (
                     <button
                       type="button"
                       className="button secondary"
-                      disabled={!online || conflict}
-                      onClick={() => void retry()}
+                      onClick={() => void refresh()}
                     >
-                      重试这笔保存
+                      重试同步
                     </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() =>
-                        downloadBackup(
-                          JSON.stringify(pending, null, 2),
-                          "flowday-pending-change.json",
-                        )
-                      }
-                    >
-                      导出待保存变更
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "放弃本标签待保存的变更并读取最新数据？建议先导出。",
+                  )}
+                  {pending && (
+                    <>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled={!online || conflict || calendarSyncing}
+                        onClick={() => void retry()}
+                      >
+                        重试这笔保存
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          downloadBackup(
+                            JSON.stringify(pending, null, 2),
+                            "flowday-pending-change.json",
                           )
-                        ) {
-                          discardPending();
-                          void refresh();
                         }
-                      }}
-                    >
-                      放弃并同步
-                    </button>
-                  </>
-                )}
-              </section>
-            )}
+                      >
+                        导出待保存变更
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={calendarSyncing}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "放弃本标签待保存的变更并读取最新数据？建议先导出。",
+                            )
+                          ) {
+                            discardPending();
+                            void refresh();
+                          }
+                        }}
+                      >
+                        放弃并同步
+                      </button>
+                    </>
+                  )}
+                </section>
+              )}
             {account &&
               view === "today" &&
               !state.settings.onboardingComplete &&
@@ -1273,9 +1319,9 @@ export function Workspace({ account }: { account?: Account }) {
             )}
             {view === "plan" && (
               <PlanningCalendar
-                state={confirmedState ?? state}
+                state={calendarState ?? state}
                 accountMode={!!account}
-                update={update}
+                update={updateCalendar}
                 onAdd={(date) => openNewTask(date)}
                 onEditTask={setEditor}
                 onDeleteTask={setDeleteTask}
@@ -1446,6 +1492,7 @@ export function Workspace({ account }: { account?: Account }) {
                       : "当前为本地体验。你的数据仅保存在这个浏览器中。"
                   }
                 />
+                <InstallFlowDay />
                 {account && (
                   <CloudAccount
                     account={account}

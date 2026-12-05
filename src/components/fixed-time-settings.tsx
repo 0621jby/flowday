@@ -84,7 +84,11 @@ export function FixedTimeSettings({
     return ok;
   }
   return (
-    <section className="fixed-time-settings" aria-label="固定日程">
+    <section
+      className="fixed-time-settings"
+      aria-label="固定日程"
+      data-pwa-update-blocked={editor ? "" : undefined}
+    >
       <div className="fixed-time-heading">
         <h3>固定日程</h3>
         {!editor && (

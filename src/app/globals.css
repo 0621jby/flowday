@@ -2114,6 +2114,13 @@ small {
     overflow: hidden;
     clip-path: inset(50%);
   }
+  .topbar-actions [data-calendar-sync] .sync-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: nowrap;
+  }
 }
 @media (max-width: 700px) {
   .sidebar {
@@ -2136,7 +2143,7 @@ small {
     font-size: 9px;
   }
   .workspace-content {
-    padding: 25px 18px 95px;
+    padding: 25px 18px calc(95px + env(safe-area-inset-bottom));
   }
   .page-heading {
     margin-bottom: 23px;
@@ -2377,7 +2384,9 @@ small {
     backdrop-filter: blur(16px);
     border-top: 1px solid #e3e9d9;
     z-index: 60;
-    padding: 9px 8px calc(9px + env(safe-area-inset-bottom));
+    padding: 9px max(8px, env(safe-area-inset-right))
+      calc(9px + env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
     justify-content: space-around;
   }
   .mobile-nav button {
@@ -2395,7 +2404,7 @@ small {
     color: #52774a;
   }
   .floating-session {
-    bottom: 83px;
+    bottom: calc(83px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     width: 90%;
@@ -2406,7 +2415,7 @@ small {
     max-width: none;
   }
   .toast {
-    bottom: 85px;
+    bottom: calc(85px + env(safe-area-inset-bottom));
     font-size: 11px;
     width: max-content;
     max-width: 90vw;

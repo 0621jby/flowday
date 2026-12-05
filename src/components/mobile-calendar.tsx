@@ -327,9 +327,6 @@ export function MobileCalendar({
         draft.duration >= (selected?.minutes ?? Infinity)
       )
         setSelectedId("");
-      notify(
-        change.type === "unschedule" ? "已删除此时间段" : "已保存时间安排",
-      );
     } catch (problem) {
       setError(
         problem instanceof Error ? problem.message : "保存失败，请重试。",
@@ -700,7 +697,11 @@ export function MobileCalendar({
         预览当天自动安排
       </button>
       {preview && (
-        <section className="panel calendar-auto" aria-label="自动安排预览">
+        <section
+          className="panel calendar-auto"
+          aria-label="自动安排预览"
+          data-pwa-update-blocked
+        >
           <header>
             <h2>{preview.date} 自动安排</h2>
             <button
