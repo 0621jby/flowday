@@ -9,6 +9,7 @@ import {
 import { clockTime } from "../planning/scheduler";
 import { coachClock } from "./context";
 import { isPending } from "../core/execution";
+import { materializeOccurrence } from "../core/recurrence";
 import { planBudget } from "./guidance";
 import { compileTaskAction } from "./task-action";
 import {
@@ -105,6 +106,8 @@ export function compileProposal(
     const id = `ai-${p.id}-${index++}`;
     newIds.push(id);
     const date = addDays(p.day, task.dayOffset);
+    if (task.recurrence && input.mode !== "goal")
+      throw new Error("只在目标拆解中创建重复规则。");
     next.tasks.push({
       id,
       title: task.title,
@@ -116,8 +119,15 @@ export function compileProposal(
       createdAt: p.createdAt,
       completedAt: null,
       status: "todo",
+      ...(task.recurrence && {
+        execution: {
+          recurrence: { frequency: "daily", interval: 1, seriesId: id },
+        },
+      }),
     });
-    impact.push(`新增：${task.title} · ${task.minutes}分钟 · ${date}`);
+    impact.push(
+      `新增：${task.title} · ${task.minutes}分钟 · ${date}${task.recurrence ? "起每天重复" : " · 一次性行动"}`,
+    );
   }
   if (input.mode === "help" && allTasks.length)
     impact.push("原任务保持不变；新增小行动不代表原任务已经完成。");
@@ -125,6 +135,7 @@ export function compileProposal(
   for (const move of advice.moves) {
     if (moveIds.has(move.taskId)) throw new Error("同一任务存在重复改期建议。");
     moveIds.add(move.taskId);
+    next = materializeOccurrence(next, move.taskId, p.day);
     const task = next.tasks.find((t) => t.id === move.taskId);
     if (!task || !isPending(task))
       throw new Error("AI 引用了不存在或已完成的任务。");
@@ -164,7 +175,8 @@ export function compileProposal(
   ]);
   const rebook = new Set<string>();
   for (const id of selected) {
-    const task = next.tasks.find((t) => t.id === id);
+    const projected = materializeOccurrence(next, id, p.day);
+    const task = projected.tasks.find((t) => t.id === id);
     if (!task || !isPending(task)) throw new Error("AI 排程引用无效任务。");
     if (task.date !== p.day)
       throw new Error("排程任务不属于今天，请先提出明确的改期建议。");
@@ -208,7 +220,7 @@ export function compileProposal(
   }
   for (const deferred of result.deferred)
     impact.push(
-      `未预约：${next.tasks.find((t) => t.id === deferred.taskId)!.title}（${deferred.reason}，保留待办）`,
+      `未预约：${materializeOccurrence(next, deferred.taskId, p.day).tasks.find((t) => t.id === deferred.taskId)?.title ?? deferred.taskId}（${deferred.reason}，保留待办）`,
     );
   if (budget !== undefined)
     impact.push(

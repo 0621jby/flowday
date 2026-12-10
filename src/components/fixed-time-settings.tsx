@@ -35,12 +35,18 @@ export function FixedTimeSettings({
   date,
   entries,
   update,
+  createOnly,
+  onClose,
 }: {
   date: string;
   entries: FixedTime[];
   update: UpdateWorkspace;
+  createOnly?: boolean;
+  onClose?: () => void;
 }) {
-  const [editor, setEditor] = useState<FixedTime | "new" | null>(null);
+  const [editor, setEditor] = useState<FixedTime | "new" | null>(
+    createOnly ? "new" : null,
+  );
   const [message, setMessage] = useState("");
   const active = entries.filter((item) => item.repeat || item.date === date);
   async function save(item: FixedTime | null, original?: FixedTime) {
@@ -72,6 +78,7 @@ export function FixedTimeSettings({
       };
     });
     if (ok) {
+      if (createOnly) onClose?.();
       setEditor(null);
       setMessage(
         overlaps
@@ -89,22 +96,24 @@ export function FixedTimeSettings({
       aria-label="固定日程"
       data-pwa-update-blocked={editor ? "" : undefined}
     >
-      <div className="fixed-time-heading">
-        <h3>固定日程</h3>
-        {!editor && (
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => {
-              setMessage("");
-              setEditor("new");
-            }}
-          >
-            添加固定日程
-          </button>
-        )}
-      </div>
-      {active.length > 0 && (
+      {!createOnly && (
+        <div className="fixed-time-heading">
+          <h3>固定日程</h3>
+          {!editor && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setMessage("");
+                setEditor("new");
+              }}
+            >
+              添加固定日程
+            </button>
+          )}
+        </div>
+      )}
+      {!createOnly && active.length > 0 && (
         <ul className="fixed-time-list">
           {active.map((entry) => (
             <li key={entry.id}>
@@ -138,7 +147,7 @@ export function FixedTimeSettings({
           date={date}
           entry={editor === "new" ? undefined : editor}
           onSave={save}
-          onCancel={() => setEditor(null)}
+          onCancel={() => (createOnly ? onClose?.() : setEditor(null))}
         />
       )}
       {message && <p role="status">{message}</p>}

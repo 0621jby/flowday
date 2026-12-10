@@ -22,6 +22,8 @@ import {
 import type { loadForDay } from "@/modules/core/growth";
 import type { parseQuickTaskInput } from "@/modules/coach/task-intent";
 import { derivePlantStage } from "@/modules/core/rhythm-plant";
+import { goalStatus } from "@/modules/core/goals";
+import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import { addDays } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { DailyRhythm } from "./daily-rhythm";
@@ -113,6 +115,7 @@ export function TodayView({
     todayFocusMinutes: focusMinutes,
     recent7DaysDone,
   });
+  const fixed = fixedTimesForDay(state, today);
   const filteredTasks = todayTasks.filter(
     (task) => filter === "all" || task.status === filter,
   );
@@ -223,6 +226,18 @@ export function TodayView({
                 添加任务
               </button>
             </div>
+            {fixed.length > 0 && (
+              <ul className="fixed-time-list" aria-label="今日固定日程">
+                {fixed.map((entry) => (
+                  <li key={entry.id}>
+                    <span>{entry.title}</span>
+                    <time>
+                      {clockTime(entry.start)}–{clockTime(entry.end)}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="tabs">
               <button
                 className={filter === "all" ? "selected" : ""}
@@ -356,30 +371,33 @@ export function TodayView({
                 <ArrowUpRight size={16} />
               </button>
             </div>
-            {state.goals.slice(0, 2).map((goal) => {
-              const tasks = state.tasks.filter((t) => t.goalId === goal.id);
-              const done = tasks.filter((t) => t.status === "done").length;
-              return (
-                <button
-                  className="mini-goal"
-                  key={goal.id}
-                  onClick={() => {
-                    onGoalTasks(goal.id);
-                  }}
-                >
-                  <span className={`goal-icon ${goal.color}`}>
-                    <Target size={17} />
-                  </span>
-                  <div>
-                    <strong>{goal.title}</strong>
-                    <span>
-                      {done} / {tasks.length} 个行动已完成
+            {state.goals
+              .filter((goal) => goalStatus(goal) === "active")
+              .slice(0, 2)
+              .map((goal) => {
+                const tasks = state.tasks.filter((t) => t.goalId === goal.id);
+                const done = tasks.filter((t) => t.status === "done").length;
+                return (
+                  <button
+                    className="mini-goal"
+                    key={goal.id}
+                    onClick={() => {
+                      onGoalTasks(goal.id);
+                    }}
+                  >
+                    <span className={`goal-icon ${goal.color}`}>
+                      <Target size={17} />
                     </span>
-                  </div>
-                  <ChevronRight size={14} />
-                </button>
-              );
-            })}
+                    <div>
+                      <strong>{goal.title}</strong>
+                      <span>
+                        {done} / {tasks.length} 个行动已完成
+                      </span>
+                    </div>
+                    <ChevronRight size={14} />
+                  </button>
+                );
+              })}
           </section>
         </aside>
       </div>

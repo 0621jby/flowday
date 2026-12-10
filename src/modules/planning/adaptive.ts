@@ -1,5 +1,10 @@
 import { growthDefaults, isPending, record } from "../core/execution";
 import { validateExecutionData } from "../core/execution-validation";
+import {
+  hasActiveOccurrence,
+  materializeOccurrence,
+  withOccurrences,
+} from "../core/recurrence";
 import { estimateFor, growthReport } from "../core/growth";
 import { localDate, uid, type AppState, type Task } from "../core/model";
 import {
@@ -43,6 +48,7 @@ export function createSplit(
   if (
     !task ||
     !canMove(state, task) ||
+    task.execution?.occurrence ||
     task.execution?.parentId ||
     state.tasks.some((t) => t.execution?.parentId === taskId)
   )
@@ -119,6 +125,8 @@ export function adaptivePlan(
     addDays(today, i),
   );
   const last = days.at(-1)!;
+  const persisted = new Set(state.tasks.map((task) => task.id));
+  state = withOccurrences(state, days, today);
   const next = structuredClone(state);
   const parentIds = new Set(
     state.tasks.flatMap((t) =>
@@ -172,6 +180,7 @@ export function adaptivePlan(
     parseDay(date);
     if (
       !task ||
+      task.execution?.occurrence ||
       !canMove(state, task) ||
       (block && overlapsNow(block)) ||
       protectsDependents(taskId, state)
@@ -191,6 +200,7 @@ export function adaptivePlan(
     .filter((task) => {
       if (
         !isPending(task) ||
+        !hasActiveOccurrence(state, task, today) ||
         parentIds.has(task.id) ||
         task.id === options.defer?.taskId
       )
@@ -286,6 +296,7 @@ export function adaptivePlan(
     for (const date of days) {
       if (
         date < earliest ||
+        (task.execution?.occurrence && date !== task.date) ||
         (task.execution?.dueDate && date > task.execution.dueDate)
       )
         continue;
@@ -428,6 +439,9 @@ export function adaptivePlan(
           },
         ];
   });
+  next.tasks = next.tasks.filter(
+    (task) => persisted.has(task.id) || blockById.has(task.id),
+  );
   return {
     revision: state.revision,
     day: today,
@@ -450,7 +464,9 @@ export function confirmAdaptive(
   const diff = new Set(preview.changes.map((c) => c.id));
   const oldBlocks = new Map(state.blocks.map((b) => [b.taskId, b]));
   for (const id of diff) {
-    const task = state.tasks.find((t) => t.id === id);
+    const task = materializeOccurrence(state, id, preview.day).tasks.find(
+      (t) => t.id === id,
+    );
     const old = oldBlocks.get(id);
     if (
       !task ||

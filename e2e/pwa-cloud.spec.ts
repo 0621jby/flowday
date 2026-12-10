@@ -17,6 +17,7 @@ test("temporarily stores offline cloud writes and retries without overwriting a 
   context,
   page,
 }) => {
+  test.setTimeout(75_000);
   const user = {
     id: "e19c007f-57bf-42a7-ad8e-84c60d698c41",
     email: "pwa-fixture@example.test",
@@ -215,6 +216,43 @@ test("temporarily stores offline cloud writes and retries without overwriting a 
       false,
     );
     expect(writes).toHaveLength(4);
+
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.route("**/api/workspace/data?kind=totals", (route) =>
+      route.fulfill({ status: 401, body: "expired" }),
+    );
+    await page.getByRole("button", { name: "数据洞察", exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: "登录已失效，重新登录" }),
+    ).toBeVisible();
+    await expect(page.getByText("云端已同步", { exact: true })).toHaveCount(0);
+
+    await page.goto(`${origin}/try`);
+    await expect(
+      page.getByRole("textbox", { name: "快速添加任务" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => localStorage.getItem("flowday.workspace.v1")),
+    ).toBeNull();
+    async function cloudSettings() {
+      await page.goto(origin);
+      await page.getByRole("button", { name: "个人设置", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "你的云端账户" }),
+      ).toBeVisible();
+    }
+    await cloudSettings();
+    const migration = page.getByRole("heading", {
+      name: "发现此浏览器的本地数据",
+    });
+    await expect(migration).toHaveCount(0);
+    await page.goto(`${origin}/try`);
+    const quick = page.getByRole("textbox", { name: "快速添加任务" });
+    await quick.fill("确实保存的本地任务");
+    await quick.press("Enter");
+    await expect(quick).toHaveValue("");
+    await cloudSettings();
+    await expect(migration).toBeVisible();
   } finally {
     app.kill();
     supabase.closeAllConnections();

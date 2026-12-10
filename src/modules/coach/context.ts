@@ -9,6 +9,7 @@ import {
   type GrowthComparison,
 } from "../core/growth";
 import { isPending } from "../core/execution";
+import { hasActiveOccurrence, withOccurrences } from "../core/recurrence";
 import { reportWindow } from "./guidance";
 
 export function coachClock(timezone: string, now = new Date()) {
@@ -65,7 +66,7 @@ export function executionProfile(state: AppState, day: string, days = 30) {
           ) / 100
         : null,
     currentlyOverdueTasks: state.tasks.filter(
-      (t) => isPending(t) && t.date && t.date < day,
+      (t) => isPending(t) && !t.execution?.occurrence && t.date && t.date < day,
     ).length,
     reviewDays: state.reviews.filter((r) => r.date >= since && r.date <= day)
       .length,
@@ -123,6 +124,7 @@ export function buildCoachContext(
   includeLocalGrowth = true,
 ) {
   const clock = coachClock(input.timezone);
+  state = withOccurrences(state, [clock.day], clock.day);
   const selection = reportWindow(input.choices);
   if (input.taskId && !state.tasks.some((t) => t.id === input.taskId))
     throw new Error("任务已不存在，请重新选择。");
@@ -136,7 +138,11 @@ export function buildCoachContext(
           Number(a.goalId === input.goalId && !!input.goalId) ||
         Number(b.date === clock.day) - Number(a.date === clock.day),
     )
-    .filter((t) => isPending(t) || t.id === input.taskId)
+    .filter(
+      (t) =>
+        (isPending(t) && hasActiveOccurrence(state, t, clock.day)) ||
+        t.id === input.taskId,
+    )
     .slice(0, 40)
     .map((t) => ({ ...t, notes: t.notes.slice(0, 180) }));
   const goals = state.goals

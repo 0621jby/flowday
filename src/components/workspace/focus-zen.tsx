@@ -133,7 +133,8 @@ export function FocusZen({
             disabled={saving}
             onClick={onComplete}
           >
-            <Check size={17} /> 完成任务
+            <Check size={17} />{" "}
+            {task.execution?.occurrence ? "完成本次打卡" : "完成任务"}
           </button>
         </div>
         <button

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { PenLine, Plus, X } from "lucide-react";
 import { parseQuickTaskInput } from "@/modules/coach/task-intent";
 import { formatDuration } from "@/modules/core/format";
+import { repeatLabel } from "@/modules/core/recurrence";
 import type { AppState } from "@/modules/core/model";
 
 type Parsed = ReturnType<typeof parseQuickTaskInput>;
@@ -24,6 +25,7 @@ export function QuickTask({
   const inFlight = useRef(false);
   const parsed = parseQuickTaskInput(input, state, new Date(now));
   const fields: [Field, string | undefined][] = [
+    ["repeat", parsed.repeat && repeatLabel(parsed.repeat)],
     ["date", parsed.date],
     [
       "minutes",

@@ -10,6 +10,7 @@ import { validateWorkspace } from "../src/modules/cloud/validation";
 
 const a = "11111111-1111-4111-8111-111111111111";
 const b = "22222222-2222-4222-8222-222222222222";
+const c = "33333333-3333-4333-8333-333333333333";
 const day = "2026-11-19";
 const path = "supabase/migrations";
 let database: PGlite;
@@ -35,7 +36,7 @@ beforeAll(async () => {
   await database.exec(`create role anon nologin; create role authenticated nologin; create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema auth,public to anon, authenticated;
-    insert into auth.users values('${a}'),('${b}');`);
+    insert into auth.users values('${a}'),('${b}'),('${c}');`);
   const files = readdirSync(path).sort();
   for (const pathName of files.slice(0, 3))
     await database.exec(readFileSync(`${path}/${pathName}`, "utf8"));
@@ -316,6 +317,117 @@ describe("V1.5 migrations and SaaS isolation", () => {
     expect(
       (await call("public.flowday_privacy_export()")).accountData.feedback,
     ).toEqual([]);
+    await actor(a);
+  });
+
+  it("persists goal lifecycle through imports, guarded updates and exports while preserving old milestones", async () => {
+    const today = await call<string>("current_date::text");
+    await actor(c);
+    const before = seedState();
+    before.tasks[0].status = "done";
+    before.tasks[0].completedAt = "2024-01-01T08:00:00.000Z";
+    before.goals[1].status = "archived";
+    await call("public.flowday_bootstrap($1)", [today]);
+    const imported = await call<{ state: AppState }>(
+      "public.flowday_import_v15($1::jsonb,0,$2)",
+      [JSON.stringify(before), crypto.randomUUID()],
+    );
+    expect(imported.state.goals[1].status).toBe("archived");
+    expect(imported.state.goals[0].status).toBeUndefined();
+    const goal = { ...imported.state.goals[0], status: "completed" };
+    const mutation = crypto.randomUUID();
+    const changes = { goals: { put: [goal], remove: [] } };
+    const saved = await patch(imported.state.revision, changes, mutation);
+    expect(await patch(imported.state.revision, changes, mutation)).toEqual(
+      saved,
+    );
+    const loaded = await call<AppState>("public.flowday_bootstrap($1)", [
+      today,
+    ]);
+    expect(loaded.goals[0].status).toBe("completed");
+    expect(loaded.tasks.some((task) => task.id === "t1")).toBe(false);
+    expect(await call("public.flowday_goal_progress()")).toMatchObject({
+      g1: { completed: 1, total: 2 },
+    });
+    expect(
+      await call("public.flowday_goal_task_history('g1',25,null,null)"),
+    ).toMatchObject([{ entry: { id: "t1" } }]);
+    expect(
+      await call("public.flowday_goal_task_history('g2',25,null,null)"),
+    ).toEqual([]);
+    expect((await call<AppState>("public.flowday_export()")).tasks).toEqual(
+      imported.state.tasks,
+    );
+    const legacy = { ...imported.state.goals[0], title: "旧客户端编辑目标" };
+    await patch(loaded.revision, { goals: { put: [legacy], remove: [] } });
+    const edited = await call<AppState>("public.flowday_export()");
+    expect(edited.goals[0]).toMatchObject({
+      title: legacy.title,
+      status: "completed",
+    });
+    await patch(edited.revision, {
+      goals: { put: [{ ...edited.goals[0], status: "active" }], remove: [] },
+    });
+    expect(
+      (await call<AppState>("public.flowday_export()")).goals[0].status,
+    ).toBeUndefined();
+    const active = await call<AppState>("public.flowday_export()");
+    const template = {
+      ...active.tasks[1],
+      id: "habit-rule",
+      date: today,
+      execution: {
+        recurrence: { seriesId: "habit", frequency: "daily", interval: 1 },
+      },
+    };
+    const occurrence = { seriesId: "habit", date: today };
+    const at = `${today}T10:00:00Z`;
+    const instance = {
+      ...template,
+      id: `repeat:habit:${today}`,
+      status: "done",
+      completedAt: at,
+      execution: { occurrence },
+    };
+    await patch(active.revision, {
+      tasks: { put: [template, instance], remove: [] },
+      events: [{ id: "habit-done", taskId: instance.id, type: "complete", at }],
+      executionLog: [
+        {
+          id: "habit-log",
+          taskId: instance.id,
+          title: instance.title,
+          type: "complete",
+          at,
+          occurrence,
+        },
+      ],
+    });
+    expect((await call<AppState>("public.flowday_export()")).tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: template.id,
+          execution: template.execution,
+        }),
+        expect.objectContaining({
+          id: instance.id,
+          execution: instance.execution,
+        }),
+      ]),
+    );
+    expect(await call("public.flowday_goal_progress()")).toMatchObject({
+      g1: { completed: 1, total: 2, habitDays: 1 },
+    });
+    expect(
+      await call("public.flowday_growth_report($1,1,'UTC')", [today]),
+    ).toMatchObject({
+      current: { repeatCompleted: 1, habitDays: 1, habitGoals: [legacy.title] },
+    });
+    await actor(b);
+    expect(
+      await call("public.flowday_goal_task_history('g1',25,null,null)"),
+    ).toEqual([]);
+    expect(await call("public.flowday_goal_progress()")).toEqual({});
     await actor(a);
   });
 

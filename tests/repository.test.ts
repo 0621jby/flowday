@@ -18,6 +18,27 @@ describe("local repository", () => {
     expect(saved.revision).toBe(1);
     expect(repo.load()).toEqual(saved);
   });
+  it("ignores only the legacy untouched starter workspace for migration", () => {
+    const repo = new LocalWorkspaceRepository();
+    const sample = repo.save(seedState(new Date("2026-12-08T23:30:00Z")), 0);
+    expect(repo.loadUserData()).toBeNull();
+    expect(repo.load()).toEqual(sample);
+    const updated = repo.save(
+      {
+        ...sample,
+        tasks: sample.tasks.map((task, index) =>
+          index ? task : { ...task, title: "自己的任务" },
+        ),
+      },
+      1,
+    );
+    expect(repo.loadUserData()).toEqual(updated);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...updated, revision: 1 }),
+    );
+    expect(repo.loadUserData()?.tasks[0].title).toBe("自己的任务");
+  });
   it("rejects a stale write instead of overwriting newer changes", () => {
     const repo = new LocalWorkspaceRepository();
     repo.save(seedState(), 0);

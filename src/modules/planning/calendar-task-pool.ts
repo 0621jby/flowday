@@ -1,10 +1,15 @@
 import { isPending } from "../core/execution";
 import { localDate, type AppState } from "../core/model";
+import { hasActiveOccurrence, withOccurrences } from "../core/recurrence";
 import { calendarBlockElapsed, weekDays } from "./calendar";
 
 export type CalendarTaskScope = "day" | "week" | "all";
 
-export function calendarTaskPool(state: AppState, now: Date) {
+export function calendarTaskPool(
+  state: AppState,
+  now: Date,
+  dates: readonly string[] = [localDate(now)],
+) {
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const parents = new Set(state.tasks.map((task) => task.execution?.parentId));
@@ -14,9 +19,11 @@ export function calendarTaskPool(state: AppState, now: Date) {
     if (existing) existing.push(block);
     else blocks.set(block.taskId, [block]);
   }
-  return state.tasks.flatMap((task) => {
+  return withOccurrences(state, dates, today).tasks.flatMap((task) => {
+    const occurrence = task.execution?.occurrence;
     if (
       !isPending(task) ||
+      !hasActiveOccurrence(state, task, today) ||
       parents.has(task.id) ||
       task.id === state.session?.taskId
     )
@@ -25,9 +32,9 @@ export function calendarTaskPool(state: AppState, now: Date) {
     const unallocated =
       task.minutes -
       segments.reduce((total, block) => total + block.end - block.start, 0);
-    const missed = segments.filter((block) =>
-      calendarBlockElapsed(block, today, minute),
-    );
+    const missed = occurrence
+      ? []
+      : segments.filter((block) => calendarBlockElapsed(block, today, minute));
     const toMove =
       unallocated >= 5
         ? undefined
@@ -49,7 +56,9 @@ export function calendarTaskPool(state: AppState, now: Date) {
         minutes,
         toMove,
         dates,
-        overdue: missed.length > 0 || dates.some((day) => day < today),
+        overdue:
+          !occurrence &&
+          (missed.length > 0 || dates.some((day) => day < today)),
       },
     ];
   });

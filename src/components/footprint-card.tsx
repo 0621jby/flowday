@@ -9,7 +9,13 @@ export type Footprint = {
   mood: string;
   text: string;
   drawing: DoodleStroke[];
-  stats?: { completed: number; focused: number };
+  stats?: {
+    completed: number;
+    focused: number;
+    repeatCompleted?: number;
+    repeatSkipped?: number;
+    habitGoals?: string[];
+  };
 };
 
 function textLines(
@@ -82,10 +88,20 @@ function drawFootprint(
     244,
   );
   context.fillStyle = "#344d3b";
+  if (stats?.repeatCompleted || stats?.repeatSkipped) {
+    context.font = `16px ${sans}`;
+    context.fillText(
+      `重复行动 · 打卡 ${stats.repeatCompleted ?? 0} 次 · 跳过 ${stats.repeatSkipped ?? 0} 次`,
+      52,
+      274,
+    );
+    if (stats.habitGoals?.length)
+      context.fillText(stats.habitGoals.join(" · "), 52, 298, 496);
+  }
   context.font = `21px ${serif}`;
   textLines(context, text.trim(), 496, drawing.length ? 5 : 14).forEach(
     (line, index) => {
-      context.fillText(line, 52, 303 + index * 30);
+      context.fillText(line, 52, 326 + index * 30);
     },
   );
   if (!drawing.length) return;
@@ -154,7 +170,7 @@ export function FootprintCard({
     };
   }, [data]);
   return (
-    <Modal title="足迹卡预览" onClose={onClose}>
+    <Modal title="足迹卡预览" onClose={onClose} portal>
       <div className="footprint-preview">
         <canvas
           ref={canvas}

@@ -1,8 +1,14 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   Bell,
   BookOpen,
@@ -48,6 +54,17 @@ import {
   formatTimer,
   wholeMinutes,
 } from "@/modules/core/format";
+import { FixedTimeSettings } from "./fixed-time-settings";
+import {
+  clearInactiveReservations,
+  hasActiveOccurrence,
+  materializeOccurrence,
+  repeatLabel,
+  seriesTemplate,
+  updateSeries,
+  visibleSeriesIds,
+  withOccurrences,
+} from "@/modules/core/recurrence";
 import { FocusZen } from "./workspace/focus-zen";
 import { ThemeControl } from "./workspace/theme-control";
 import { TodayView } from "./workspace/today-view";
@@ -64,16 +81,18 @@ import {
   HistoryList,
   useAccess,
 } from "./saas-controls";
-import { STORAGE_KEY } from "@/modules/core/repository";
+import { LocalWorkspaceRepository } from "@/modules/core/repository";
 import {
   cloudData,
+  cloudSessionExpired,
   downloadBackup,
+  subscribeCloudSession,
   type Account,
 } from "@/modules/cloud/client";
 import { CloudAccount } from "./cloud-account";
 import "./cloud.css";
 import { useWorkspace } from "@/modules/core/use-workspace";
-import { removeGoal } from "@/modules/core/goals";
+import { goalStatus, removeGoal } from "@/modules/core/goals";
 import {
   currentTask,
   orderTasks,
@@ -96,6 +115,7 @@ import { FeedbackForm } from "./feedback-form";
 import { Modal } from "./workspace/dialog";
 import { TaskForm } from "./workspace/task-form";
 import { GoalForm } from "./workspace/goal-form";
+import { GoalsView } from "./workspace/goals-view";
 import { SettingsForm } from "./workspace/settings-form";
 import { InstallFlowDay } from "./pwa";
 
@@ -117,6 +137,11 @@ export function Workspace({
   account?: Account;
   tryMode?: boolean;
 }) {
+  const sessionExpired = useSyncExternalStore(
+    subscribeCloudSession,
+    () => cloudSessionExpired(account?.id),
+    () => false,
+  );
   const {
     state,
     calendarState,
@@ -141,7 +166,7 @@ export function Workspace({
     retry,
     discardPending,
     hydrate,
-  } = useWorkspace(account);
+  } = useWorkspace(account, tryMode);
   const access = useAccess(account);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [localSource, setLocalSource] = useState(false);
@@ -153,7 +178,7 @@ export function Workspace({
   useEffect(() => {
     if (account) {
       try {
-        setLocalSource(!!localStorage.getItem(STORAGE_KEY));
+        setLocalSource(!!new LocalWorkspaceRepository().loadUserData());
       } catch {}
     }
   }, [account]);
@@ -179,8 +204,14 @@ export function Workspace({
   const [filter, setFilter] = useState("all");
   const [taskOrder, setTaskOrder] = useState<TaskOrder>("time");
   const [query, setQuery] = useState("");
+  const [fixedEventOpen, setFixedEventOpen] = useState(false);
+  const [seriesEditDate, setSeriesEditDate] = useState<string>();
   const [editor, setEditor] = useState<Task | "new" | null>(null);
-  const [newTaskDate, setNewTaskDate] = useState(localDate());
+  const [newTask, setNewTask] = useState<{
+    date: string;
+    goalId?: string;
+    template?: Task;
+  }>({ date: localDate() });
   const [goalOpen, setGoalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
@@ -265,17 +296,28 @@ export function Workspace({
     const timer = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-  function openNewTask(date = localDate()) {
-    setNewTaskDate(date);
+  function openNewTask(date = localDate(), goalId?: string, template?: Task) {
+    setSeriesEditDate(undefined);
+    setNewTask({ date, goalId, template });
     setEditor("new");
   }
   const notify = (message: string) => setToast(message);
   const tasks = state?.tasks;
   const blocks = state?.blocks;
-  const todayTasks = useMemo(
-    () => (tasks && blocks ? selectTodayTasks(tasks, blocks, today) : []),
-    [tasks, blocks, today],
-  );
+  const todayTasks = useMemo(() => {
+    if (!state) return [];
+    const projected = withOccurrences(state, [today], today);
+    return selectTodayTasks(
+      projected.tasks.filter(
+        (task) =>
+          task.status === "done" ||
+          task.id === state.session?.taskId ||
+          hasActiveOccurrence(state, task, today),
+      ),
+      state.blocks,
+      today,
+    );
+  }, [state, today]);
   const { doneToday, pendingToday } = useMemo(
     () => ({
       doneToday: todayTasks.filter((task) => task.status === "done"),
@@ -284,19 +326,27 @@ export function Workspace({
     [todayTasks],
   );
   const visibleTasks = useMemo(() => {
-    if (view !== "tasks" || !tasks) return [];
+    if (view !== "tasks" || !state) return [];
+    const series = visibleSeriesIds(state.tasks, today);
     const search = query.trim().toLowerCase();
     return orderTasks(
-      tasks.filter(
+      state.tasks.filter(
         (task) =>
-          (filter === "all" ||
-            (filter === "todo" ? isPending(task) : task.status === filter)) &&
+          (task.execution?.recurrence
+            ? filter !== "done" && series.has(task.id)
+            : (filter === "all" ||
+                (filter === "todo"
+                  ? isPending(task)
+                  : task.status === filter)) &&
+              (task.status === "done" ||
+                !task.execution?.occurrence ||
+                task.date === today)) &&
           (!goalFilter || task.goalId === goalFilter) &&
           task.title.toLowerCase().includes(search),
       ),
       taskOrder,
     );
-  }, [tasks, view, filter, goalFilter, query, taskOrder]);
+  }, [state, today, view, filter, goalFilter, query, taskOrder]);
   const updateBlocked =
     saving || !!pending || taskDrafts.length > 0 || !!state?.session?.running;
   if (!ready)
@@ -319,7 +369,7 @@ export function Workspace({
         className="loading"
         data-pwa-update-blocked={updateBlocked ? "" : undefined}
       >
-        <h2>数据需要检查</h2>
+        <h2>{sessionExpired ? "登录已失效" : "数据需要检查"}</h2>
         <p>{error}</p>
         <p>请保留浏览器中的 flowday.workspace.v1 数据，不要清除存储。</p>
         <button
@@ -354,6 +404,10 @@ export function Workspace({
       : undefined;
   const elapsed = session ? focusSeconds(session, now) : 0;
   const goalOf = (t: Task) => state.goals.find((g) => g.id === t.goalId);
+  const visibleGoal = state.goals.find((goal) => goal.id === goalFilter);
+  const activeGoals = state.goals.filter(
+    (goal) => goalStatus(goal) === "active",
+  );
   const recordedFocusSeconds = state.events
     .filter((e) => e.type === "focus" && localDate(new Date(e.at)) === today)
     .reduce((n, e) => n + (e.seconds ?? 0), 0);
@@ -403,8 +457,9 @@ export function Workspace({
     );
   }
   async function quickAdd(input: ReturnType<typeof parseQuickTaskInput>) {
+    const id = uid();
     const task: Task = {
-      id: uid(),
+      id,
       title: input.title,
       notes: "",
       date: input.date ?? today,
@@ -414,6 +469,9 @@ export function Workspace({
       createdAt: new Date().toISOString(),
       status: "todo",
       completedAt: null,
+      ...(input.repeat && {
+        execution: { recurrence: { ...input.repeat, seriesId: id } },
+      }),
     };
     if (account) return queueTask(task);
     return commit(
@@ -481,28 +539,45 @@ export function Workspace({
       key={task.id}
       className={`task-row ${task.status === "done" ? "is-done" : ""}`}
     >
-      <button
-        className="task-check"
-        disabled={pendingTaskIds.has(task.id)}
-        onClick={() => toggleTask(task)}
-        aria-label={
-          task.execution?.abandonedAt
-            ? `恢复 ${task.title}`
-            : task.status === "done"
-              ? `重新打开 ${task.title}`
-              : `完成 ${task.title}`
-        }
-      >
-        {task.status === "done" && <InkCheck />}
-      </button>
+      {task.execution?.recurrence ? (
+        <span aria-hidden="true" className="task-check">
+          ↻
+        </span>
+      ) : (
+        <button
+          className="task-check"
+          disabled={pendingTaskIds.has(task.id)}
+          onClick={() => toggleTask(task)}
+          aria-label={
+            task.execution?.abandonedAt
+              ? `恢复 ${task.title}`
+              : task.status === "done"
+                ? `重新打开 ${task.title}`
+                : `完成 ${task.title}`
+          }
+        >
+          {task.status === "done" && <InkCheck />}
+        </button>
+      )}
       <button
         className="task-main"
         disabled={pendingTaskIds.has(task.id)}
-        onClick={() => setEditor(task)}
+        onClick={() => {
+          setSeriesEditDate(undefined);
+          setEditor(task);
+        }}
       >
         <strong>{task.title}</strong>
         <span>
-          <small>{taskStatusLabels[taskPhase(state, task, today)]}</small>
+          <small>
+            {task.execution?.recurrence
+              ? repeatLabel(task.execution.recurrence)
+              : task.execution?.occurrence
+                ? task.status === "done"
+                  ? "已打卡"
+                  : "重复行动"
+                : taskStatusLabels[taskPhase(state, task, today)]}
+          </small>
           {pendingTaskIds.has(task.id) && (
             <small>{online && !taskSyncError ? "待同步" : "保留在本机"}</small>
           )}
@@ -639,29 +714,41 @@ export function Workspace({
               <span
                 className="local-badge"
                 data-calendar-sync={calendarDraft || undefined}
+                data-session-expired={sessionExpired || undefined}
               >
                 <span aria-hidden="true" />
-                <span className="sync-label">
-                  {saving
-                    ? "正在保存…"
-                    : account && !online
-                      ? "离线 · 未同步"
-                      : error || syncIssue
-                        ? "请检查保存状态"
-                        : calendarSyncing
-                          ? "同步中…"
-                          : calendarDraft
-                            ? "安排待同步"
-                            : pending
-                              ? "请检查保存状态"
-                              : account
-                                ? taskDrafts.length
-                                  ? online && !taskSyncError
-                                    ? "同步任务中…"
-                                    : "有任务待同步"
-                                  : "云端已同步"
-                                : "本地已保存"}
-                </span>
+                {sessionExpired ? (
+                  <a
+                    className="sync-label"
+                    href="/auth"
+                    title="重新登录"
+                    aria-label="登录已失效，重新登录"
+                  >
+                    登录已失效
+                  </a>
+                ) : (
+                  <span className="sync-label">
+                    {saving
+                      ? "正在保存…"
+                      : account && !online
+                        ? "离线 · 未同步"
+                        : error || syncIssue
+                          ? "请检查保存状态"
+                          : calendarSyncing
+                            ? "同步中…"
+                            : calendarDraft
+                              ? "安排待同步"
+                              : pending
+                                ? "请检查保存状态"
+                                : account
+                                  ? taskDrafts.length
+                                    ? online && !taskSyncError
+                                      ? "同步任务中…"
+                                      : "有任务待同步"
+                                    : "云端已同步"
+                                  : "本地已保存"}
+                  </span>
+                )}
               </span>
               <button
                 className="icon-btn notification-button"
@@ -960,19 +1047,18 @@ export function Workspace({
               <>
                 <PageHeading
                   title={
-                    goalFilter
-                      ? (state.goals.find((g) => g.id === goalFilter)?.title ??
-                        "目标任务")
-                      : "所有任务"
+                    goalFilter ? (visibleGoal?.title ?? "目标行动") : "所有任务"
                   }
                   action={
-                    <button
-                      className="button primary"
-                      onClick={() => openNewTask()}
-                    >
-                      <Plus size={16} />
-                      新建任务
-                    </button>
+                    (!visibleGoal || goalStatus(visibleGoal) === "active") && (
+                      <button
+                        className="button primary"
+                        onClick={() => openNewTask(today, visibleGoal?.id)}
+                      >
+                        <Plus size={16} />
+                        新建任务
+                      </button>
+                    )
                   }
                 />
                 <section className="panel">
@@ -1030,12 +1116,14 @@ export function Workspace({
                 </section>
               </>
             )}
-            {account && view === "tasks" && !goalFilter && (
+            {account && view === "tasks" && (
               <section className="panel cloud-panel">
                 <h2>已完成任务历史</h2>
                 <HistoryList<Task>
                   account={account}
+                  key={goalFilter ?? "all"}
                   kind="tasks"
+                  goal={goalFilter ?? undefined}
                   revision={state.revision}
                   render={(task, loadedRevision) => (
                     <>
@@ -1067,115 +1155,35 @@ export function Workspace({
                 accountMode={!!account}
                 update={updateCalendar}
                 onAdd={(date) => openNewTask(date)}
-                onEditTask={setEditor}
+                onEditTask={(task) => {
+                  setSeriesEditDate(undefined);
+                  setEditor(task);
+                }}
                 onDeleteTask={setDeleteTask}
                 onSettings={() => navigate("settings")}
                 notify={notify}
               />
             )}
             {view === "goals" && (
-              <>
-                <PageHeading
-                  title="我的目标"
-                  action={
-                    <button
-                      className="button primary"
-                      onClick={() => setGoalOpen(true)}
-                    >
-                      <Plus size={16} />
-                      新建目标
-                    </button>
-                  }
-                />
-                <div className="goals-grid">
-                  {state.goals.map((goal) => {
-                    const tasks = state.tasks.filter(
-                      (t) => t.goalId === goal.id,
-                    );
-                    const done = tasks.filter(
-                      (t) => t.status === "done",
-                    ).length;
-                    return (
-                      <article className="panel goal-card" key={goal.id}>
-                        <button
-                          className="goal-card-main"
-                          aria-label={`查看目标 ${goal.title}`}
-                          onClick={() => {
-                            setView("tasks");
-                            setGoalFilter(goal.id);
-                            setFilter("all");
-                          }}
-                        >
-                          <span className={`goal-icon ${goal.color}`}>
-                            <Target size={23} />
-                          </span>
-                          <ArrowUpRight className="goal-arrow" size={19} />
-                          <h2>{goal.title}</h2>
-                          <p>{goal.description}</p>
-                          <div className="goal-meta">
-                            <span>行动进度</span>
-                            <strong>
-                              {done} / {tasks.length}
-                            </strong>
-                          </div>
-                          <div className="capacity-track goal-ink-track">
-                            <span
-                              style={{
-                                width: `${tasks.length ? (done / tasks.length) * 100 : 0}%`,
-                              }}
-                            >
-                              {done > 0 && (
-                                <svg viewBox="0 0 20 20" aria-hidden="true">
-                                  <path
-                                    d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.6"
-                                    strokeLinecap="round"
-                                  />
-                                </svg>
-                              )}
-                            </span>
-                          </div>
-                          <small>
-                            {goal.targetDate
-                              ? `目标日期 ${goal.targetDate}`
-                              : "按照自己的节奏，持续前进"}
-                          </small>
-                        </button>
-                        <div className="goal-card-actions">
-                          <button
-                            className="text-button"
-                            aria-label={`编辑目标 ${goal.title}`}
-                            onClick={() => setEditingGoal(goal)}
-                          >
-                            编辑目标
-                          </button>
-                          {!tryMode && (
-                            <button
-                              className="text-button"
-                              aria-label={`AI 拆解目标 ${goal.title}`}
-                              onClick={() =>
-                                setAiRequest({ mode: "goal", goalId: goal.id })
-                              }
-                            >
-                              <Sparkles size={14} /> AI 拆解
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                  <button
-                    className="new-goal"
-                    onClick={() => setGoalOpen(true)}
-                  >
-                    <Plus size={26} />
-                    <strong>种下一个新目标</strong>
-                    <span>你想让什么慢慢发生？</span>
-                  </button>
-                </div>
-              </>
+              <GoalsView
+                state={state}
+                today={today}
+                account={account}
+                onCreate={() => setGoalOpen(true)}
+                onOpen={(goal) => {
+                  setView("tasks");
+                  setGoalFilter(goal.id);
+                  setFilter("all");
+                  setQuery("");
+                }}
+                onEdit={setEditingGoal}
+                onAdd={(goal) => openNewTask(today, goal.id)}
+                onCoach={
+                  tryMode
+                    ? undefined
+                    : (goal) => setAiRequest({ mode: "goal", goalId: goal.id })
+                }
+              />
             )}
             <div hidden={view !== "review"}>
               <ReviewJournal
@@ -1402,8 +1410,20 @@ export function Workspace({
             />
           </Modal>
         )}
+        {fixedEventOpen && (
+          <Modal title="添加日程事件" onClose={() => setFixedEventOpen(false)}>
+            <FixedTimeSettings
+              date={newTask.date}
+              entries={state.fixedTimes ?? []}
+              update={update}
+              createOnly
+              onClose={() => setFixedEventOpen(false)}
+            />
+          </Modal>
+        )}
         {editor && (
           <Modal
+            key={editor === "new" ? "new-task" : editor.id}
             title={editor === "new" ? "添加一件想做的事" : "任务详情"}
             onClose={() => {
               if (!saving) setEditor(null);
@@ -1414,12 +1434,61 @@ export function Workspace({
                 {error}
               </p>
             )}
+            {editor === "new" && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setEditor(null);
+                  setFixedEventOpen(true);
+                }}
+              >
+                添加日程事件
+              </button>
+            )}
+            {editor !== "new" &&
+              editor.execution?.occurrence &&
+              seriesTemplate(state, editor) && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setSeriesEditDate(
+                      editor.execution!.occurrence!.date < today
+                        ? today
+                        : editor.execution!.occurrence!.date,
+                    );
+                    setEditor(seriesTemplate(state, editor)!);
+                  }}
+                >
+                  修改重复规则
+                </button>
+              )}
             <TaskForm
               workspace={state}
               task={editor === "new" ? null : editor}
-              goals={state.goals}
-              date={newTaskDate}
-              onSave={async (task) => {
+              goals={
+                editor === "new"
+                  ? activeGoals
+                  : state.goals.filter(
+                      (goal) =>
+                        goalStatus(goal) === "active" ||
+                        goal.id === editor.goalId,
+                    )
+              }
+              date={newTask.date}
+              initialGoalId={
+                activeGoals.some((goal) => goal.id === newTask.goalId)
+                  ? newTask.goalId
+                  : undefined
+              }
+              template={editor === "new" ? newTask.template : undefined}
+              seriesDate={
+                editor !== "new" && editor.execution?.recurrence
+                  ? seriesEditDate
+                  : undefined
+              }
+              onSave={async (task, scope) => {
                 if (editor === "new" && account) {
                   if (queueTask(task)) setEditor(null);
                   return;
@@ -1427,6 +1496,8 @@ export function Workspace({
                 if (
                   await commit(
                     (s) => {
+                      if (editor !== "new" && editor.execution?.occurrence)
+                        s = materializeOccurrence(s, task.id, today);
                       const existing = s.tasks.find((t) => t.id === task.id);
                       if (
                         editor !== "new" &&
@@ -1435,6 +1506,18 @@ export function Workspace({
                         throw new Error(
                           "这项任务已在其他地方修改，请复制草稿后重新打开任务。",
                         );
+                      if (editor !== "new" && editor.execution?.recurrence) {
+                        const rule =
+                          scope === "future" ? { ...task, id: uid() } : task;
+                        return updateSeries(
+                          s,
+                          editor,
+                          rule,
+                          seriesEditDate ?? today,
+                          scope,
+                          today,
+                        );
+                      }
                       if (existing && existing.date !== task.date) {
                         if (s.session?.taskId === task.id)
                           throw new Error("请先结束专注再修改日期");
@@ -1469,7 +1552,9 @@ export function Workspace({
                   setEditor(null);
               }}
               onDelete={
-                editor !== "new"
+                editor !== "new" &&
+                !editor.execution?.recurrence &&
+                !editor.execution?.occurrence
                   ? () => {
                       setDeleteTask(editor);
                       setEditor(null);
@@ -1477,19 +1562,59 @@ export function Workspace({
                   : undefined
               }
             />
-            {editor !== "new" && (
-              <TaskExecutionDetails
-                account={account}
-                state={state}
-                task={state.tasks.find((t) => t.id === editor.id) ?? editor}
-                update={update}
-                onPlan={() => {
-                  setEditor(null);
-                  openAdaptive(editor.id);
-                }}
-              />
+            {editor !== "new" && editor.status === "done" && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() =>
+                  openNewTask(
+                    today,
+                    activeGoals.some((goal) => goal.id === editor.goalId)
+                      ? (editor.goalId ?? undefined)
+                      : undefined,
+                    editor,
+                  )
+                }
+              >
+                再安排一次
+              </button>
             )}
-            {editor !== "new" && !tryMode && (
+            {editor !== "new" &&
+              editor.execution?.occurrence &&
+              isPending(editor) && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={async () => {
+                    if (
+                      await commit(
+                        (workspace) =>
+                          executionCommand(workspace, editor.id, "abandon"),
+                        "已跳过本次",
+                      )
+                    )
+                      setEditor(null);
+                  }}
+                >
+                  跳过本次
+                </button>
+              )}
+            {editor !== "new" &&
+              !editor.execution?.recurrence &&
+              (!editor.execution?.occurrence ||
+                state.tasks.some((task) => task.id === editor.id)) && (
+                <TaskExecutionDetails
+                  account={account}
+                  state={state}
+                  task={state.tasks.find((t) => t.id === editor.id) ?? editor}
+                  update={update}
+                  onPlan={() => {
+                    setEditor(null);
+                    openAdaptive(editor.id);
+                  }}
+                />
+              )}
+            {editor !== "new" && !editor.execution?.recurrence && !tryMode && (
               <details className="ai-rule-fallback">
                 <summary>AI 帮我推进这项任务（基于已保存的内容）</summary>
                 <AiCoachPanel
@@ -1520,7 +1645,7 @@ export function Workspace({
                   setDeleteGoalTasks(false);
                   setDeletingGoal(editingGoal);
                 }}
-                onSave={async (title, description, targetDate) => {
+                onSave={async (title, description, targetDate, status) => {
                   if (
                     await commit((s) => {
                       const current = s.goals.find(
@@ -1532,14 +1657,17 @@ export function Workspace({
                         throw new Error(
                           "这个目标已在其他地方修改，请保留草稿并重新打开。",
                         );
-                      return {
-                        ...s,
-                        goals: s.goals.map((g) =>
-                          g.id === editingGoal.id
-                            ? { ...g, title, description, targetDate }
-                            : g,
-                        ),
-                      };
+                      return clearInactiveReservations(
+                        {
+                          ...s,
+                          goals: s.goals.map((g) =>
+                            g.id === editingGoal.id
+                              ? { ...g, title, description, targetDate, status }
+                              : g,
+                          ),
+                        },
+                        today,
+                      );
                     }, "目标已保存")
                   )
                     setEditingGoal(null);

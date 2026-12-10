@@ -1,5 +1,51 @@
-import type { AppState, Goal } from "./model";
+import type { AppState, Goal, Task } from "./model";
 import { removeTaskLinks } from "./execution";
+
+export type GoalStatus = NonNullable<Goal["status"]>;
+export type GoalProgress = {
+  completed: number;
+  total: number;
+  habitDays?: number;
+};
+
+export const goalStatusLabels: Record<GoalStatus, string> = {
+  active: "进行中",
+  completed: "已完成",
+  archived: "已结束",
+};
+
+export function goalStatus(goal: Goal): GoalStatus {
+  return goal.status ?? "active";
+}
+
+export function goalMilestones(tasks: readonly Task[]) {
+  const parents = new Set(tasks.map((task) => task.execution?.parentId));
+  const progress = new Map<string, GoalProgress>();
+  const habitDays = new Map<string, Set<string>>();
+  for (const task of tasks) {
+    if (!task.goalId || parents.has(task.id) || task.execution?.abandonedAt)
+      continue;
+    if (task.execution?.recurrence) continue;
+    if (task.execution?.occurrence) {
+      if (task.status === "done") {
+        const dates = habitDays.get(task.goalId) ?? new Set<string>();
+        dates.add(task.execution.occurrence.date);
+        habitDays.set(task.goalId, dates);
+      }
+      continue;
+    }
+    const count = progress.get(task.goalId) ?? { completed: 0, total: 0 };
+    count.total++;
+    if (task.status === "done") count.completed++;
+    progress.set(task.goalId, count);
+  }
+  for (const [id, dates] of habitDays)
+    progress.set(id, {
+      ...(progress.get(id) ?? { completed: 0, total: 0 }),
+      habitDays: dates.size,
+    });
+  return progress;
+}
 
 export function removeGoal(
   state: AppState,

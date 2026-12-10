@@ -17,6 +17,7 @@ const historyQuery = z.object({
   afterId: z.string().min(1).max(128).optional(),
   day: z.iso.date().optional(),
   task: z.string().min(1).max(128).optional(),
+  goal: z.string().min(1).max(128).optional(),
 });
 const reportQuery = z.object({
   end: z.iso.date(),
@@ -29,6 +30,11 @@ export async function GET(request: Request) {
   try {
     const { client } = await cloudActor(request);
     const params = Object.fromEntries(new URL(request.url).searchParams);
+    if (params.kind === "goal-progress") {
+      const { data, error } = await client.rpc("flowday_goal_progress");
+      if (error) throw new HttpError(503, "暂时无法读取目标进度，请重试。");
+      return json(data);
+    }
     if (
       params.kind === "access" ||
       params.kind === "totals" ||
@@ -73,7 +79,9 @@ export async function GET(request: Request) {
     }
     const parsed = historyQuery.safeParse(params);
     if (!parsed.success) throw new HttpError(400, "历史查询无效。");
-    const { kind, afterAt, afterId, day, task } = parsed.data;
+    const { kind, afterAt, afterId, day, task, goal } = parsed.data;
+    if (goal && kind !== "tasks")
+      throw new HttpError(400, "目标筛选仅适用于任务历史。");
     if (kind === "review" && !day) throw new HttpError(400, "请选择复盘日期。");
     if (
       afterId &&
@@ -81,14 +89,22 @@ export async function GET(request: Request) {
     )
       throw new HttpError(400, "分页位置无效。");
     const pageSize = 25;
-    const { data, error } = await client.rpc("flowday_history", {
-      p_kind: kind,
+    const cursor = {
       p_limit: pageSize,
       p_at: afterAt ?? null,
       p_id: afterId ?? null,
-      p_task: task ?? null,
-      p_day: day ?? null,
-    });
+    };
+    const { data, error } = goal
+      ? await client.rpc("flowday_goal_task_history", {
+          ...cursor,
+          p_goal: goal,
+        })
+      : await client.rpc("flowday_history", {
+          ...cursor,
+          p_kind: kind,
+          p_task: task ?? null,
+          p_day: day ?? null,
+        });
     if (error) throw new HttpError(503, "历史记录暂不可用，请重试。");
     const rows = (data as { entry: unknown; at: string; id: string }[]).slice(
       0,

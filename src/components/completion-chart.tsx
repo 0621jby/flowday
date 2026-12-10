@@ -4,8 +4,17 @@ import { type Task, localDate } from "@/modules/core/model";
 import { completionTrend } from "@/modules/core/insights";
 export function CompletionChart({ tasks }: { tasks: Task[] }) {
   const [days, setDays] = useState<7 | 30>(7);
+  const [type, setType] = useState("all");
   const [detail, setDetail] = useState<string | null>(null);
-  const series = completionTrend(tasks, localDate(), days);
+  const series = completionTrend(
+    type === "all"
+      ? tasks
+      : tasks.filter(
+          (task) => !!task.execution?.occurrence === (type === "repeat"),
+        ),
+    localDate(),
+    days,
+  );
   const max = Math.max(1, ...series.map((d) => d.count));
   return (
     <section className="panel insight-chart">
@@ -27,6 +36,20 @@ export function CompletionChart({ tasks }: { tasks: Task[] }) {
           ))}
         </div>
       </div>
+      <label className="chart-caption">
+        完成类型{" "}
+        <select
+          value={type}
+          onChange={(event) => {
+            setType(event.target.value);
+            setDetail(null);
+          }}
+        >
+          <option value="all">全部</option>
+          <option value="once">一次性行动</option>
+          <option value="repeat">重复行动</option>
+        </select>
+      </label>
       <p className="chart-caption">
         基于当前已完成任务 · 点击柱状条查看当天数量 · 合计{" "}
         {series.reduce((sum, d) => sum + d.count, 0)} 项

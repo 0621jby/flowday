@@ -21,12 +21,27 @@ export const taskKinds = {
   routine: "日常",
 } as const;
 const taskKindSchema = z.enum(["study", "project", "admin", "routine"]);
+export const repeatRuleSchema = z.object({
+  frequency: z.enum(["daily", "weekly"]),
+  interval: z.number().int().min(1).max(30),
+  weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  until: z.iso.date().optional(),
+});
+export type RepeatRule = z.infer<typeof repeatRuleSchema>;
+const occurrenceSchema = z.object({
+  seriesId: z.string().min(1).max(100),
+  date: z.iso.date(),
+});
 const taskExecutionSchema = z.object({
   kind: taskKindSchema.optional(),
   dueDate: z.string().optional(),
   dependencies: z.array(z.string().min(1).max(128)).max(20).optional(),
   abandonedAt: z.iso.datetime().optional(),
   parentId: z.string().min(1).max(128).optional(),
+  recurrence: repeatRuleSchema
+    .extend({ seriesId: z.string().min(1).max(100) })
+    .optional(),
+  occurrence: occurrenceSchema.optional(),
 });
 const executionEntrySchema = z.object({
   id: z.string().min(1).max(128),
@@ -56,6 +71,7 @@ const executionEntrySchema = z.object({
   completeCoverage: z.boolean().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  occurrence: occurrenceSchema.optional(),
 });
 export type ExecutionEntry = z.infer<typeof executionEntrySchema>;
 const availabilitySchema = z.object({
@@ -116,6 +132,7 @@ export const taskSchema = z.object({
   execution: taskExecutionSchema.optional(),
 });
 export type Task = z.infer<typeof taskSchema>;
+export const goalStatuses = ["active", "completed", "archived"] as const;
 export const stateSchema = z.object({
   schemaVersion: z.literal(1),
   executionVersion: z.literal(1).optional(),
@@ -128,6 +145,7 @@ export const stateSchema = z.object({
       description: z.string().max(1000),
       color: z.enum(["green", "blue", "orange"]),
       targetDate: z.string(),
+      status: z.enum(goalStatuses).optional(),
     }),
   ),
   blocks: z.array(
@@ -201,9 +219,9 @@ export function localDate(d = new Date()) {
 export function uid() {
   return crypto.randomUUID();
 }
-export function seedState(): AppState {
-  const date = localDate();
-  const iso = new Date().toISOString();
+export function seedState(now = new Date()): AppState {
+  const date = localDate(now);
+  const iso = now.toISOString();
   return {
     schemaVersion: 1,
     revision: 0,

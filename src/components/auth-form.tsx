@@ -12,7 +12,7 @@ export function AuthForm({ configured }: { configured: boolean }) {
   const [hasLocalData, setHasLocalData] = useState(false);
   useEffect(() => {
     try {
-      setHasLocalData(!!new LocalWorkspaceRepository().load());
+      setHasLocalData(!!new LocalWorkspaceRepository().loadUserData());
     } catch {}
     if (new URLSearchParams(location.search).has("verification"))
       setMessage(

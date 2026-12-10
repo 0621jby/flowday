@@ -61,6 +61,10 @@
   font-weight: 500;
   margin-right: 8px;
 }
+.journal-summary .journal-focus-duration {
+  font-size: clamp(17px, 1.7vw, 23px);
+  margin-right: 0;
+}
 .journal-summary small {
   font-size: 10px;
   line-height: 1.8;

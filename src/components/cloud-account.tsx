@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import { type AppState } from "@/modules/core/model";
-import { STORAGE_KEY } from "@/modules/core/repository";
+import { isUntouchedSample, STORAGE_KEY } from "@/modules/core/repository";
 import {
   canonicalWorkspace,
   validateWorkspace,
 } from "@/modules/cloud/validation";
-import { type Account, downloadBackup, importComparable } from "@/modules/cloud/client";
+import {
+  type Account,
+  downloadBackup,
+  importComparable,
+} from "@/modules/cloud/client";
 import "./cloud.css";
 
 type ImportResult = {
@@ -37,10 +41,15 @@ export function CloudAccount({
     try {
       const text = localStorage.getItem(STORAGE_KEY);
       if (text) {
+        const state = validateWorkspace(JSON.parse(text));
+        if (isUntouchedSample(state)) return;
         setRaw(text);
-        setSource(validateWorkspace(JSON.parse(text)));
+        setSource(state);
       }
     } catch {
+      try {
+        setRaw(localStorage.getItem(STORAGE_KEY) ?? "");
+      } catch {}
       setMessage(
         "检测到本地数据，但校验未通过。请先下载原始备份；不会自动覆盖或清空。",
       );

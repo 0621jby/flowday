@@ -1,6 +1,7 @@
 import { Clock3, Focus } from "lucide-react";
 import { formatDuration } from "@/modules/core/format";
 import { PaperRing } from "./paper-art";
+import { DurationText } from "./duration-text";
 
 export function DailyRhythm({
   capacity,
@@ -45,7 +46,9 @@ export function DailyRhythm({
             <Clock3 size={14} />
             预计投入
           </span>
-          <strong>{formatDuration(plannedMinutes)}</strong>
+          <strong>
+            <DurationText minutes={plannedMinutes} />
+          </strong>
         </div>
         <div>
           <span>
@@ -53,7 +56,7 @@ export function DailyRhythm({
             已专注
           </span>
           <strong title={`${focusMinutes} 分钟`}>
-            {formatDuration(focusMinutes)}
+            <DurationText minutes={focusMinutes} />
           </strong>
         </div>
       </div>

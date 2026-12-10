@@ -6,6 +6,7 @@ import {
 } from "../planning/availability";
 import { focusSeconds, growthDefaults, isPending } from "./execution";
 import { wholeMinutes } from "./format";
+import { hasActiveOccurrence, withOccurrences } from "./recurrence";
 import {
   localDate,
   taskKinds,
@@ -104,6 +105,15 @@ export function growthReport(
     const entries = log.filter((e) => inside(e.date));
     const events = old.filter((e) => inside(e.date));
     const completions = events.filter((e) => e.type === "complete");
+    const repeatCompletions = completions.filter((event) =>
+      event.taskId.startsWith("repeat:"),
+    );
+    const repeatIds = new Set(repeatCompletions.map((event) => event.taskId));
+    const goalIds = new Set(
+      state.tasks
+        .filter((task) => repeatIds.has(task.id))
+        .map((task) => task.goalId),
+    );
     const focused = events.filter((e) => e.type === "focus");
     const latestSamples = new Map<string, ExecutionEntry & { hour: number }>();
     entries.filter(measured).forEach((e) => latestSamples.set(e.taskId, e));
@@ -163,6 +173,17 @@ export function growthReport(
       first,
       last,
       completed: completions.length,
+      repeatCompleted: repeatIds.size,
+      habitGoals: state.goals
+        .filter((goal) => goalIds.has(goal.id))
+        .slice(0, 3)
+        .map((goal) => goal.title),
+      repeatSkipped: new Set(
+        entries
+          .filter((entry) => entry.type === "abandon" && entry.occurrence)
+          .map((entry) => entry.taskId),
+      ).size,
+      habitDays: new Set(repeatCompletions.map((event) => event.date)).size,
       activeDays: new Set(
         [...completions, ...focused.filter((e) => (e.seconds ?? 0) > 0)].map(
           (e) => e.date,
@@ -201,6 +222,10 @@ export type GrowthPeriod = {
   first: string;
   last: string;
   completed: number;
+  repeatCompleted?: number;
+  repeatSkipped?: number;
+  habitDays?: number;
+  habitGoals?: string[];
   activeDays: number;
   focusMinutes: number;
   elapsedMinutes: number;
@@ -287,9 +312,10 @@ export function loadForDay(state: AppState, day: string, now = new Date()) {
       );
     }
   }
-  const tasks = state.tasks.filter(
+  const tasks = withOccurrences(state, [day], localDate(now)).tasks.filter(
     (t) =>
       isPending(t) &&
+      hasActiveOccurrence(state, t, localDate(now)) &&
       !parents.has(t.id) &&
       (t.date === day || reservations.get(t.id)?.onDay),
   );

@@ -20,7 +20,11 @@ export const taskStatusLabels = {
   abandoned: "已放弃",
 } as const;
 export function isPending(task: Task) {
-  return task.status === "todo" && !task.execution?.abandonedAt;
+  return (
+    task.status === "todo" &&
+    !task.execution?.abandonedAt &&
+    !task.execution?.recurrence
+  );
 }
 export function taskPhase(
   state: AppState,
@@ -64,6 +68,9 @@ export function record(
     type,
     kind: task.execution?.kind,
     estimate: task.minutes,
+    ...(task.execution?.occurrence && {
+      occurrence: task.execution.occurrence,
+    }),
     ...details,
   });
 }
@@ -81,11 +88,15 @@ export function executionCommand(
     | "restore",
   now = Date.now(),
 ) {
+  const today = localDate(new Date(now));
+  state = materializeOccurrence(state, taskId, today);
   const task = state.tasks.find((item) => item.id === taskId);
   if (!task) throw new Error("任务已不存在。");
   const at = new Date(now).toISOString();
   const session = state.session?.taskId === task.id ? state.session : null;
   if (command === "start" || command === "complete") {
+    if (!session && !hasActiveOccurrence(state, task, today))
+      throw new Error("这次重复行动已过期或系列已结束。");
     if (!isPending(task)) throw new Error("请先重新打开这项任务。");
     const required = new Set([
       ...(task.execution?.dependencies ?? []),
@@ -268,3 +279,4 @@ export function removeTaskLinks(tasks: Task[], removed: Set<string>) {
       };
     });
 }
+import { hasActiveOccurrence, materializeOccurrence } from "./recurrence";

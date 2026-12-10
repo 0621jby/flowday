@@ -30,7 +30,7 @@ import {
   withTaskDrafts,
 } from "../cloud/task-outbox";
 
-export function useWorkspace(account?: Account) {
+export function useWorkspace(account?: Account, keepSampleInMemory = false) {
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -212,7 +212,8 @@ export function useWorkspace(account?: Account) {
         const repo = new LocalWorkspaceRepository();
         const next = account
           ? await loadCloud(account)
-          : (repo.load() ?? repo.save(seedState(), 0));
+          : (repo.load() ??
+            (keepSampleInMemory ? seedState() : repo.save(seedState(), 0)));
         if (active) {
           apply(next);
           void flushTasks();
@@ -250,7 +251,7 @@ export function useWorkspace(account?: Account) {
       active = false;
       window.removeEventListener("storage", sync);
     };
-  }, [account, apply, flushTasks, pendingKey, remember]);
+  }, [account, apply, flushTasks, keepSampleInMemory, pendingKey, remember]);
   useEffect(() => {
     if (!account) return;
     let active = true,

@@ -741,6 +741,21 @@ export function GrowthPanel({
                   report.previous.completed,
                 )}
                 {row(
+                  "重复行动打卡",
+                  report.current.repeatCompleted ?? 0,
+                  report.previous.repeatCompleted ?? 0,
+                )}
+                {row(
+                  "跳过的重复行动",
+                  report.current.repeatSkipped ?? 0,
+                  report.previous.repeatSkipped ?? 0,
+                )}
+                {row(
+                  "有打卡的天数",
+                  report.current.habitDays ?? 0,
+                  report.previous.habitDays ?? 0,
+                )}
+                {row(
                   "有执行记录的天数",
                   report.current.activeDays,
                   report.previous.activeDays,

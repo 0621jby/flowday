@@ -78,6 +78,22 @@ export async function requestAdvice(
 ): Promise<ModelUsage & { advice: CoachAdvice }> {
   const schema = z.toJSONSchema(adviceSchema);
   delete schema.$schema;
+  // Strict structured output requires optional task fields to be present as null.
+  if (config.format === "strict") {
+    const appendRequired = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const object = node as Record<string, unknown>;
+      if (
+        object.properties &&
+        typeof object.properties === "object" &&
+        "recurrence" in object.properties &&
+        Array.isArray(object.required)
+      )
+        object.required.push("recurrence");
+      Object.values(object).forEach(appendRequired);
+    };
+    appendRequired(schema);
+  }
   const sample = {
     analysis: "说明当前困难",
     hypotheses: [],

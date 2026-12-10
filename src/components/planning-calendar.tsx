@@ -6,6 +6,10 @@ import { ApplyCalendarDay } from "./apply-calendar-day";
 import { CalendarTaskPool } from "./calendar-task-pool";
 import { isPending } from "@/modules/core/execution";
 import {
+  materializeOccurrence,
+  withOccurrences,
+} from "@/modules/core/recurrence";
+import {
   calendarTaskPool,
   type CalendarTaskOption,
 } from "@/modules/planning/calendar-task-pool";
@@ -25,6 +29,7 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
+  Clock3,
   GripVertical,
   LockKeyhole,
   Plus,
@@ -148,11 +153,16 @@ function DesktopCalendar({
   }
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => {
-    if (draft && !state.tasks.some((t) => t.id === draft.taskId)) {
+    if (
+      draft &&
+      !materializeOccurrence(state, draft.taskId, today).tasks.some(
+        (t) => t.id === draft.taskId,
+      )
+    ) {
       setDraft(null);
       setUndo(null);
     }
-  }, [state.tasks, draft]);
+  }, [state, draft, today]);
   const [message, setMessage] = useState("");
   const [hover, setHover] = useState<{
     date: string;
@@ -273,14 +283,18 @@ function DesktopCalendar({
     (_, i) => startHour + i,
   );
   const gridHeight = (endHour - startHour) * HOUR;
+  const projectedTasks = useMemo(
+    () => withOccurrences(state, visibleDays, today).tasks,
+    [state, visibleDays, today],
+  );
   const tasksById = useMemo(
-    () => new Map(state.tasks.map((task) => [task.id, task])),
-    [state.tasks],
+    () => new Map(projectedTasks.map((task) => [task.id, task])),
+    [projectedTasks],
   );
   const taskById = (id: string) => tasksById.get(id);
   const blockById = (id: string) => state.blocks.find((b) => b.taskId === id);
   const segment = (id?: string) => state.blocks.find((b) => blockKey(b) === id);
-  const available = calendarTaskPool(state, clock);
+  const available = calendarTaskPool(state, clock, visibleDays);
   async function perform(change: CalendarChange, revision = state.revision) {
     if (revision !== state.revision) {
       setMessage("数据已变化，请重新选择任务后再调整");
@@ -707,9 +721,11 @@ function DesktopCalendar({
               <div className="month-grid">
                 {days.map(({ date: day, blocks, load, availability }) => {
                   const booked = new Set(blocks.map((block) => block.taskId));
-                  const tasks = state.tasks.filter(
+                  const fixed = fixedTimesForDay(state, day);
+                  const tasks = projectedTasks.filter(
                     (t) =>
                       (t.date === day || booked.has(t.id)) &&
+                      !t.execution?.recurrence &&
                       !t.execution?.abandonedAt,
                   );
                   return (
@@ -735,6 +751,12 @@ function DesktopCalendar({
                         {Number(day.slice(-2))}
                         <small>{load ? `${load}分` : ""}</small>
                       </button>
+                      {fixed.slice(0, 2).map((entry) => (
+                        <div key={entry.id} className="month-task">
+                          <Clock3 size={12} />
+                          <span title={entry.title}>{entry.title}</span>
+                        </div>
+                      ))}
                       {tasks.slice(0, 3).map((task) => (
                         <button
                           key={task.id}

@@ -1,4 +1,10 @@
-import { localDate, type AppState, type Task } from "../core/model";
+import {
+  localDate,
+  type AppState,
+  type RepeatRule,
+  type Task,
+} from "../core/model";
+import { hasActiveOccurrence, withOccurrences } from "../core/recurrence";
 import { dayAvailability } from "../planning/availability";
 import { addDays, parseDay, weekDays } from "../planning/calendar";
 import type { coachClock } from "./context";
@@ -163,7 +169,9 @@ export function parseQuickTaskInput(
   state: AppState,
   now = new Date(),
 ): Pick<Task, "title"> &
-  Partial<Pick<Task, "date" | "minutes" | "priority" | "goalId">> {
+  Partial<Pick<Task, "date" | "minutes" | "priority" | "goalId">> & {
+    repeat?: RepeatRule;
+  } {
   const fallback = { title: input.trim() };
   const text = fallback.title.normalize("NFKC");
   const goalTags = [...text.matchAll(/(?:^|\s)#([^\s#]+)/g)];
@@ -181,7 +189,31 @@ export function parseQuickTaskInput(
   const matches = exact.length ? exact : goals;
   if (tag && matches.length !== 1) return fallback;
 
-  const content = tag ? text.replace(tag[0], " ") : text;
+  const untagged = (tag ? text.replace(tag[0], " ") : text).trim();
+  const recurring = untagged.match(
+    /^(每天|每隔?(\d{1,2})天|每周([一二三四五六日天](?:[、,，]?[一二三四五六日天])*))\s*/,
+  );
+  const interval = Number(recurring?.[2] ?? 1);
+  if (interval < 1 || interval > 30) return fallback;
+  const repeat: RepeatRule | undefined =
+    (recurring &&
+      (recurring[3]
+        ? {
+            frequency: "weekly",
+            interval: 1,
+            weekdays: [
+              ...new Set(
+                [...recurring[3]]
+                  .filter((day) => "日一二三四五六天".includes(day))
+                  .map((day) =>
+                    "日一二三四五六".indexOf(day.replace("天", "日")),
+                  ),
+              ),
+            ],
+          }
+        : { frequency: "daily", interval })) ||
+    undefined;
+  const content = recurring ? untagged.slice(recurring[0].length) : untagged;
   if (
     [dayPattern, durationPattern, /[高中低]优先级/].some(
       (pattern) =>
@@ -205,7 +237,7 @@ export function parseQuickTaskInput(
           parsed.minutes > 480))
     )
       return fallback;
-    if (!parsed.date && !parsed.minutes && !parsed.priority && !tag)
+    if (!parsed.date && !parsed.minutes && !parsed.priority && !tag && !repeat)
       return fallback;
     return {
       title,
@@ -213,6 +245,7 @@ export function parseQuickTaskInput(
       minutes: parsed.minutes,
       priority: parsed.priority,
       goalId: matches[0]?.id,
+      ...(repeat && { repeat }),
     };
   } catch {
     return fallback;
@@ -261,13 +294,22 @@ export function interpretTaskIntent(
   }
   try {
     if (deletion || update) {
+      const candidates = withOccurrences(
+        state,
+        [clock.day],
+        clock.day,
+      ).tasks.filter(
+        (task) =>
+          !task.execution?.recurrence &&
+          hasActiveOccurrence(state, task, clock.day),
+      );
       const target = tidy((deletion ?? update)![1]);
-      const exact = state.tasks.filter(
+      const exact = candidates.filter(
         (task) => task.title.normalize("NFKC") === target,
       );
       const hits = exact.length
         ? exact
-        : state.tasks.filter(
+        : candidates.filter(
             (task) =>
               target.startsWith("任务") &&
               task.title.normalize("NFKC") === tidy(target.slice(2)),

@@ -1,5 +1,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import type { Goal } from "@/modules/core/model";
+import {
+  goalStatus,
+  goalStatusLabels,
+  type GoalStatus,
+} from "@/modules/core/goals";
 
 export function GoalForm({
   onSave,
@@ -8,7 +13,12 @@ export function GoalForm({
 }: {
   goal?: Goal;
   onDelete?: () => void;
-  onSave: (title: string, description: string, date: string) => void;
+  onSave: (
+    title: string,
+    description: string,
+    date: string,
+    status: GoalStatus,
+  ) => void;
 }) {
   return (
     <form
@@ -21,6 +31,7 @@ export function GoalForm({
             title,
             String(data.get("description")),
             String(data.get("date")),
+            (data.get("status") as GoalStatus | null) ?? "active",
           );
       }}
     >
@@ -48,6 +59,18 @@ export function GoalForm({
         目标日期（可选）
         <input type="date" name="date" defaultValue={goal?.targetDate} />
       </label>
+      {goal && (
+        <label className="field">
+          目标状态
+          <select name="status" defaultValue={goalStatus(goal)}>
+            {Object.entries(goalStatusLabels).map(([status, label]) => (
+              <option key={status} value={status}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="form-footer">
         {onDelete ? (
           <button
@@ -58,9 +81,7 @@ export function GoalForm({
             <Trash2 size={15} />
             删除目标
           </button>
-        ) : (
-          <span className="muted">接下来，为它添加第一个小行动。</span>
-        )}
+        ) : null}
         <button className="button primary" type="submit">
           <Plus size={16} />
           {goal ? "保存目标修改" : "创建目标"}

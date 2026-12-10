@@ -242,6 +242,7 @@ export function HistoryList<T>({
   account,
   kind,
   task,
+  goal,
   render,
   revision,
   empty = "暂无记录",
@@ -249,6 +250,7 @@ export function HistoryList<T>({
   account: Account;
   kind: string;
   task?: string;
+  goal?: string;
   revision: number;
   render: (row: T, loadedRevision: number) => ReactNode;
   empty?: string;
@@ -266,6 +268,7 @@ export function HistoryList<T>({
       const next = await cloudData<HistoryPage<T>>(account, {
         kind,
         ...(task ? { task } : {}),
+        ...(goal ? { goal } : {}),
         ...(!stale && page?.next
           ? (Object.fromEntries(
               Object.entries(page.next).filter(

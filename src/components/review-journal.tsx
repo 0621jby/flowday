@@ -7,7 +7,7 @@ import {
 } from "@/modules/cloud/client";
 import { HistoryList } from "./saas-controls";
 import type { GrowthComparison } from "@/modules/core/growth";
-import { formatDuration, wholeMinutes } from "@/modules/core/format";
+import { wholeMinutes } from "@/modules/core/format";
 import { BookOpen, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   type AppState,
@@ -17,6 +17,7 @@ import {
 import { addDays, parseDay } from "@/modules/planning/calendar";
 import { DoodlePad } from "./doodle-pad";
 import { FootprintCard, type Footprint } from "./footprint-card";
+import { DurationText } from "./workspace/duration-text";
 import "./review-journal.css";
 type Review = AppState["reviews"][number];
 const moods = [
@@ -62,6 +63,9 @@ export function ReviewJournal({
     date: string;
     completed: number;
     focused: number;
+    repeatCompleted?: number;
+    repeatSkipped?: number;
+    habitGoals?: string[];
   }>();
   const inFlight = useRef(false);
   const [baselineRevision, setBaselineRevision] = useState(state.revision);
@@ -80,6 +84,9 @@ export function ReviewJournal({
             date,
             completed: report.current.completed,
             focused: report.current.focusMinutes,
+            repeatCompleted: report.current.repeatCompleted,
+            repeatSkipped: report.current.repeatSkipped,
+            habitGoals: report.current.habitGoals,
           });
       })
       .catch(() => {
@@ -221,6 +228,19 @@ export function ReviewJournal({
   const dayEvents = account
     ? []
     : state.events.filter((event) => localDate(new Date(event.at)) === date);
+  const repeatIds = new Set(
+    dayEvents
+      .filter(
+        (event) =>
+          event.type === "complete" && event.taskId.startsWith("repeat:"),
+      )
+      .map((event) => event.taskId),
+  );
+  const habitGoalIds = new Set(
+    state.tasks
+      .filter((task) => repeatIds.has(task.id))
+      .map((task) => task.goalId),
+  );
   const stats = account
     ? dayStats?.date === date
       ? dayStats
@@ -228,6 +248,21 @@ export function ReviewJournal({
     : {
         completed: dayEvents.filter((event) => event.type === "complete")
           .length,
+        repeatCompleted: repeatIds.size,
+        habitGoals: state.goals
+          .filter((goal) => habitGoalIds.has(goal.id))
+          .slice(0, 3)
+          .map((goal) => goal.title),
+        repeatSkipped: new Set(
+          state.executionLog
+            ?.filter(
+              (event) =>
+                event.type === "abandon" &&
+                event.occurrence &&
+                localDate(new Date(event.at)) === date,
+            )
+            .map((event) => event.taskId),
+        ).size,
         focused: wholeMinutes(
           dayEvents.reduce(
             (sum, event) =>
@@ -400,29 +435,46 @@ export function ReviewJournal({
             <p>
               完成记录 <strong>{stats?.completed ?? "—"}</strong> 次
             </p>
+            {!!stats?.repeatCompleted && (
+              <p>
+                重复行动打卡 <strong>{stats.repeatCompleted}</strong> 次
+              </p>
+            )}
+            {!!stats?.habitGoals?.length && (
+              <p>{stats.habitGoals.join(" · ")}</p>
+            )}
+            {!!stats?.repeatSkipped && (
+              <p>
+                跳过重复行动 <strong>{stats.repeatSkipped}</strong> 次
+              </p>
+            )}
             <p>
               已记录专注{" "}
-              <strong title={stats && `${stats.focused} 分钟`}>
-                {stats ? formatDuration(stats.focused) : "—"}
+              <strong
+                className="journal-focus-duration"
+                title={stats && `${stats.focused} 分钟`}
+              >
+                {stats ? <DurationText minutes={stats.focused} /> : "—"}
               </strong>
             </p>
             <button
               type="button"
               className="button secondary"
               disabled={loading}
-              onClick={() =>
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
                 setFootprint({
                   date,
                   mood: moods[mood - 1].label,
                   text,
                   drawing,
                   stats,
-                })
-              }
+                });
+              }}
             >
               {date === today ? "生成今日足迹卡" : "生成足迹卡"}
             </button>
-            {footprint && (
+            {footprint && historyVisible && (
               <FootprintCard
                 data={footprint}
                 onClose={() => setFootprint(null)}

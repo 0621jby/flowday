@@ -1,16 +1,19 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { createPortal } from "react-dom";
 
 export function Modal({
   title,
   onClose,
   children,
   fullscreen = false,
+  portal = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   fullscreen?: boolean;
+  portal?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -51,13 +54,15 @@ export function Modal({
       previous?.focus();
     };
   }, []);
-  return (
+  const content = (
     <div
       className={
         fullscreen ? "modal-backdrop fullscreen-backdrop" : "modal-backdrop"
       }
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        if (portal) e.preventDefault();
+        onClose();
       }}
     >
       <div
@@ -77,4 +82,7 @@ export function Modal({
       </div>
     </div>
   );
+  return portal && typeof document !== "undefined"
+    ? createPortal(content, document.body)
+    : content;
 }

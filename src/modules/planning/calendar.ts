@@ -2,6 +2,11 @@ import { type AppState, blockKey, localDate } from "../core/model";
 import { schedule, type Slot } from "./scheduler";
 import { dayAvailability, planningRatio } from "./availability";
 import { isPending } from "../core/execution";
+import {
+  hasActiveOccurrence,
+  materializeOccurrence,
+  withOccurrences,
+} from "../core/recurrence";
 import { fixedTimesForDay } from "./fixed-times";
 export type CalendarChange = { blockId?: string } & (
   | {
@@ -116,6 +121,8 @@ export function applyCalendarChange(
   change: CalendarChange,
   now = new Date(),
 ): AppState {
+  const today = localDate(now);
+  state = materializeOccurrence(state, change.taskId, today);
   const task = state.tasks.find((t) => t.id === change.taskId);
   if (!task) throw new Error("任务已不存在，请刷新后重试");
   if (!isPending(task)) throw new Error("已完成任务不能重新安排，请先重新打开");
@@ -160,6 +167,11 @@ export function applyCalendarChange(
   if (change.date < localDate(now)) throw new Error("请选择今天或未来的日期");
   if (task.execution?.dueDate && change.date > task.execution.dueDate)
     throw new Error("计划日期超过任务截止日期，请调整日期。");
+  if (
+    task.execution?.occurrence &&
+    !hasActiveOccurrence(state, { ...task, date: change.date }, today)
+  )
+    throw new Error("重复系列已结束，请恢复目标或调整规则后再安排。");
   const proposal =
     change.type === "schedule" || change.type === "append"
       ? {
@@ -252,11 +264,12 @@ export function fillDay(
       maxBudget,
     ),
   );
-  const tasks = state.tasks.filter(
+  const tasks = withOccurrences(state, [date], localDate(now)).tasks.filter(
     (t) =>
       t.date === date &&
       (!included || included.has(t.id)) &&
       isPending(t) &&
+      hasActiveOccurrence(state, t, localDate(now)) &&
       (!t.execution?.dueDate || t.execution.dueDate >= date) &&
       !(t.execution?.dependencies ?? []).some(
         (id) => state.tasks.find((other) => other.id === id)?.status !== "done",

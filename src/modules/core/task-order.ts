@@ -69,6 +69,7 @@ export function selectOverdueTasks(tasks: readonly Task[], today: string) {
     .filter(
       (task) =>
         isPending(task) &&
+        !task.execution?.occurrence &&
         !!task.date &&
         task.date < today &&
         !parents.has(task.id),

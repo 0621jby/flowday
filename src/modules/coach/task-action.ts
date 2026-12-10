@@ -1,5 +1,10 @@
 import { validateWorkspace } from "../cloud/validation";
-import { isPending, removeTaskLinks } from "../core/execution";
+import {
+  executionCommand,
+  isPending,
+  removeTaskLinks,
+} from "../core/execution";
+import { materializeOccurrence } from "../core/recurrence";
 import { blockKey, type AppState, type Task } from "../core/model";
 import { applyCalendarChange } from "../planning/calendar";
 import { clockTime } from "../planning/scheduler";
@@ -48,6 +53,7 @@ export function compileTaskAction(
       );
     }
   } else {
+    state = materializeOccurrence(state, action.taskId, clock.day);
     const task = state.tasks.find((item) => item.id === action.taskId);
     if (!task || !isPending(task))
       throw new Error("这项任务已结束或不存在，请在所有任务里处理。");
@@ -71,6 +77,21 @@ export function compileTaskAction(
         "这项任务含有锁定、已开始或已过的预约，请在任务详情里处理。",
       );
     if (action.kind === "delete") {
+      if (task.execution?.occurrence) {
+        next = executionCommand(
+          structuredClone(state),
+          task.id,
+          "abandon",
+          Date.parse(proposal.createdAt),
+        );
+        next.executionLog!.at(-1)!.id = `ai-${proposal.id}-skip`;
+        validateWorkspace(next);
+        return {
+          state: next,
+          impact: [`跳过本次：${task.title} · ${task.date}`],
+          hasChanges: true,
+        };
+      }
       const related = state.tasks.filter(
         (item) =>
           item.execution?.parentId === task.id ||

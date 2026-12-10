@@ -13,15 +13,46 @@ export class CloudError extends Error {
     super(message);
   }
 }
+
+const expiredAccounts = new Set<string>();
+const sessionListeners = new Set<() => void>();
+
+export function subscribeCloudSession(listener: () => void) {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+export function cloudSessionExpired(accountId?: string) {
+  return !!accountId && expiredAccounts.has(accountId);
+}
+
+async function readResponse(
+  account: Account,
+  response: Response,
+  fallback: string,
+) {
+  if (
+    response.status === 401 &&
+    typeof window !== "undefined" &&
+    !expiredAccounts.has(account.id)
+  ) {
+    expiredAccounts.add(account.id);
+    sessionListeners.forEach((listener) => listener());
+  }
+  if (response.ok) return response.json();
+  const result = await response.json().catch(() => null);
+  throw new CloudError(response.status, result?.error || fallback);
+}
+
 export async function loadCloud(account: Account): Promise<AppState> {
   const response = await fetch(`/api/workspace?today=${localDate()}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(25000),
     headers: { "x-flowday-account": account.id },
   });
-  const result = await response.json();
-  if (!response.ok)
-    throw new CloudError(response.status, result.error || "读取云端数据失败。");
+  const result = await readResponse(account, response, "读取云端数据失败。");
   return stateSchema.parse(result.state);
 }
 export async function patchCloud(account: Account, pending: DeltaRequest) {
@@ -34,9 +65,7 @@ export async function patchCloud(account: Account, pending: DeltaRequest) {
     body: JSON.stringify(pending),
     signal: AbortSignal.timeout(20000),
   });
-  const result = await response.json();
-  if (!response.ok)
-    throw new CloudError(response.status, result.error || "保存未确认成功。");
+  const result = await readResponse(account, response, "保存未确认成功。");
   if (
     !Number.isSafeInteger(result.revision) ||
     !Number.isSafeInteger(result.savedRevision)
@@ -76,9 +105,7 @@ export async function cloudData<T>(
       signal: AbortSignal.timeout(20000),
     },
   );
-  const result = await response.json();
-  if (!response.ok)
-    throw new CloudError(response.status, result.error || "读取云端数据失败。");
+  const result = await readResponse(account, response, "读取云端数据失败。");
   return result as T;
 }
 export function importComparable(state: AppState) {
@@ -111,12 +138,7 @@ export async function saveCloud(
         },
         body,
       });
-      const result = await response.json();
-      if (!response.ok)
-        throw new CloudError(
-          response.status,
-          result.error || "保存未确认成功。",
-        );
+      const result = await readResponse(account, response, "保存未确认成功。");
       return { ...result, state: stateSchema.parse(result.state) as AppState };
     } catch (e) {
       if (e instanceof CloudError && e.status < 500) throw e;

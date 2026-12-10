@@ -165,13 +165,14 @@ small {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
   height: 43px;
-  padding: 0 12px;
+  padding: 0 9px;
+  white-space: nowrap;
   margin: 34px 0 30px;
   font-size: 13px;
   font-weight: 600;
@@ -394,6 +395,14 @@ small {
 }
 .sync-label {
   white-space: nowrap;
+}
+.local-badge[data-session-expired] a {
+  color: light-dark(#843e36, #f0b4a7);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.local-badge[data-session-expired] > span:first-child {
+  background: currentColor;
 }
 .local-badge {
   font-size: 10px;
@@ -902,7 +911,7 @@ small {
 }
 .rhythm-stats {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 1px 18px 17px;
 }
 .rhythm-stats > div {
@@ -925,6 +934,9 @@ small {
   font-size: 15px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+.duration-unit {
+  white-space: nowrap;
 }
 .rhythm-stats small {
   font-size: 10px;
@@ -970,7 +982,11 @@ small {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
-  background: linear-gradient(130deg, #f3f5eb, #f8f8ee);
+  background: linear-gradient(
+    130deg,
+    light-dark(#f3f5eb, #25372c),
+    light-dark(#f8f8ee, #1b2720)
+  );
 }
 .coach-title {
   display: flex;
@@ -1267,6 +1283,14 @@ small {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 23px;
+}
+.closed-goals {
+  margin-top: 24px;
+}
+.closed-goals summary {
+  cursor: pointer;
+  padding-block: 10px;
+  color: var(--text-secondary);
 }
 .goal-card {
   text-align: left;
@@ -2034,7 +2058,9 @@ small {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .topbar-actions [data-calendar-sync] .sync-label {
+  .topbar-actions
+    :is([data-calendar-sync], [data-session-expired])
+    .sync-label {
     position: static;
     width: auto;
     height: auto;

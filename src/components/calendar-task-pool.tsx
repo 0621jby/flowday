@@ -133,6 +133,8 @@ export function CalendarTaskPool({
               <div>
                 <strong>{option.task.title}</strong>
                 <small>
+                  {option.task.execution?.occurrence &&
+                    `${option.task.date.slice(5)} · `}
                   {priority[option.task.priority]} ·{" "}
                   {option.toMove ? "重排" : "剩"} {option.minutes} 分
                 </small>

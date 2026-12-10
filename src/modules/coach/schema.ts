@@ -52,6 +52,7 @@ const suggestedTask = z.strictObject({
   minutes: z.number().int().min(5).max(240),
   priority: z.enum(["high", "medium", "low"]),
   dayOffset: z.number().int().min(0).max(60),
+  recurrence: z.literal("daily").nullable().optional(),
 });
 export const adviceSchema = z.strictObject({
   analysis: z.string().min(1).max(1200),

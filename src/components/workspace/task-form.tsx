@@ -1,13 +1,22 @@
 import { useState, type FormEvent } from "react";
 import { Check, Trash2 } from "lucide-react";
 import { estimateFor } from "@/modules/core/growth";
-import { taskKinds, uid, type AppState, type Task } from "@/modules/core/model";
+import {
+  taskKinds,
+  uid,
+  type AppState,
+  type RepeatRule,
+  type Task,
+} from "@/modules/core/model";
 
 export function TaskForm({
   task,
   workspace,
   goals,
   date,
+  template,
+  initialGoalId,
+  seriesDate,
   onSave,
   onDelete,
 }: {
@@ -15,24 +24,39 @@ export function TaskForm({
   workspace: AppState;
   goals: AppState["goals"];
   date: string;
-  onSave: (t: Task) => void;
+  template?: Task;
+  initialGoalId?: string;
+  seriesDate?: string;
+  onSave: (t: Task, scope: "future" | "all") => void;
   onDelete?: () => void;
 }) {
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [notes, setNotes] = useState(task?.notes ?? "");
-  const [minutes, setMinutes] = useState(task?.minutes ?? 30);
+  const source = task ?? template;
+  const [title, setTitle] = useState(source?.title ?? "");
+  const [notes, setNotes] = useState(source?.notes ?? "");
+  const [minutes, setMinutes] = useState(source?.minutes ?? 30);
   const [priority, setPriority] = useState<Task["priority"]>(
-    task?.priority ?? "medium",
+    source?.priority ?? "medium",
   );
-  const [goalId, setGoalId] = useState(task?.goalId ?? "");
+  const [goalId, setGoalId] = useState(task?.goalId ?? initialGoalId ?? "");
   const [taskDate, setTaskDate] = useState(task?.date ?? date);
   const [kind, setKind] = useState<keyof typeof taskKinds | "">(
-    task?.execution?.kind ?? "",
+    source?.execution?.kind ?? "",
   );
   const [dueDate, setDueDate] = useState(task?.execution?.dueDate ?? "");
   const [dependencies, setDependencies] = useState(
     task?.execution?.dependencies ?? [],
   );
+  const rule = task?.execution?.recurrence;
+  const [frequency, setFrequency] = useState<"once" | RepeatRule["frequency"]>(
+    rule?.frequency ?? "once",
+  );
+  const [interval, setInterval] = useState(rule?.interval ?? 1);
+  const [weekdays, setWeekdays] = useState(rule?.weekdays ?? [1, 2, 3, 4, 5]);
+  const [until, setUntil] = useState(rule?.until ?? "");
+  const [scope, setScope] = useState<"future" | "all">(
+    seriesDate ? "future" : "all",
+  );
+  const repeat = frequency !== "once";
   const estimate = kind
     ? estimateFor(workspace, {
         id: task?.id ?? "",
@@ -45,26 +69,43 @@ export function TaskForm({
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         if (!title.trim()) return;
-        onSave({
-          id: task?.id ?? uid(),
-          title: title.trim(),
-          notes,
-          minutes,
-          priority,
-          goalId: goalId || null,
-          date: taskDate,
-          createdAt: task?.createdAt ?? new Date().toISOString(),
-          status: task?.status ?? "todo",
-          completedAt: task?.completedAt ?? null,
-          ...((task?.execution || kind || dueDate || dependencies.length) && {
-            execution: {
-              ...task?.execution,
-              kind: kind || undefined,
-              dueDate: dueDate || undefined,
-              dependencies,
-            },
-          }),
-        });
+        const id = task?.id ?? uid();
+        onSave(
+          {
+            id,
+            title: title.trim(),
+            notes,
+            minutes,
+            priority,
+            goalId: goalId || null,
+            date: taskDate,
+            createdAt: task?.createdAt ?? new Date().toISOString(),
+            status: task?.status ?? "todo",
+            completedAt: task?.completedAt ?? null,
+            ...(repeat
+              ? {
+                  execution: {
+                    kind: kind || undefined,
+                    recurrence: {
+                      seriesId: rule?.seriesId ?? id,
+                      frequency,
+                      interval,
+                      weekdays: frequency === "weekly" ? weekdays : undefined,
+                      until: until || undefined,
+                    },
+                  },
+                }
+              : (task?.execution || kind || dueDate || dependencies.length) && {
+                  execution: {
+                    ...task?.execution,
+                    kind: kind || undefined,
+                    dueDate: dueDate || undefined,
+                    dependencies,
+                  },
+                }),
+          },
+          scope,
+        );
       }}
     >
       <label className="field">
@@ -112,9 +153,11 @@ export function TaskForm({
           </select>
         </label>
         <label className="field">
-          安排日期
+          {repeat ? "开始日期" : "安排日期"}
           <input
             type="date"
+            required={repeat || !!task?.execution?.occurrence}
+            disabled={repeat && !!seriesDate && scope === "future"}
             value={taskDate}
             onChange={(e) => setTaskDate(e.target.value)}
           />
@@ -131,6 +174,82 @@ export function TaskForm({
           </select>
         </label>
       </div>
+      {(!task || rule) && (
+        <div className="form-grid">
+          <label className="field">
+            重复方式
+            <select
+              value={frequency}
+              onChange={(event) =>
+                setFrequency(event.target.value as typeof frequency)
+              }
+            >
+              {!rule && <option value="once">只做一次</option>}
+              <option value="daily">按天重复</option>
+              <option value="weekly">按周重复</option>
+            </select>
+          </label>
+          {seriesDate && (
+            <label className="field">
+              修改范围
+              <select
+                value={scope}
+                onChange={(event) =>
+                  setScope(event.target.value as typeof scope)
+                }
+              >
+                <option value="future">本次及以后</option>
+                <option value="all">整个系列</option>
+              </select>
+            </label>
+          )}
+          {repeat && (
+            <>
+              <label className="field">
+                {frequency === "daily" ? "每隔几天" : "每隔几周"}
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  required
+                  value={interval}
+                  onChange={(event) => setInterval(Number(event.target.value))}
+                />
+              </label>
+              <label className="field">
+                重复结束日期（可选）
+                <input
+                  type="date"
+                  min={seriesDate && scope === "future" ? seriesDate : taskDate}
+                  value={until}
+                  onChange={(event) => setUntil(event.target.value)}
+                />
+              </label>
+              {frequency === "weekly" && (
+                <fieldset className="execution-dependencies">
+                  <legend>每周哪几天</legend>
+                  {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                    <label key={day}>
+                      <input
+                        type="checkbox"
+                        checked={weekdays.includes(day)}
+                        onChange={(event) =>
+                          setWeekdays(
+                            event.target.checked
+                              ? [...weekdays, day].sort()
+                              : weekdays.filter((value) => value !== day),
+                          )
+                        }
+                      />
+                      {`周${"日一二三四五六"[day]}`}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <details
         className="execution-details"
         open={task?.execution?.dueDate ? true : undefined}
@@ -151,40 +270,45 @@ export function TaskForm({
               ))}
             </select>
           </label>
-          <label className="field">
-            截止日期
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </label>
+          {!repeat && (
+            <label className="field">
+              截止日期
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </label>
+          )}
         </div>
-        <fieldset className="execution-dependencies">
-          <legend>必须先完成</legend>
-          {workspace.tasks
-            .filter(
-              (t) =>
-                t.id !== task?.id &&
-                (!t.execution?.abandonedAt || dependencies.includes(t.id)),
-            )
-            .map((t) => (
-              <label key={t.id}>
-                <input
-                  type="checkbox"
-                  checked={dependencies.includes(t.id)}
-                  onChange={(e) =>
-                    setDependencies(
-                      e.target.checked
-                        ? [...dependencies, t.id]
-                        : dependencies.filter((id) => id !== t.id),
-                    )
-                  }
-                />{" "}
-                {t.title}
-              </label>
-            ))}
-        </fieldset>
+        {!repeat && (
+          <fieldset className="execution-dependencies">
+            <legend>必须先完成</legend>
+            {workspace.tasks
+              .filter(
+                (t) =>
+                  t.id !== task?.id &&
+                  !t.execution?.recurrence &&
+                  (!t.execution?.abandonedAt || dependencies.includes(t.id)),
+              )
+              .map((t) => (
+                <label key={t.id}>
+                  <input
+                    type="checkbox"
+                    checked={dependencies.includes(t.id)}
+                    onChange={(e) =>
+                      setDependencies(
+                        e.target.checked
+                          ? [...dependencies, t.id]
+                          : dependencies.filter((id) => id !== t.id),
+                      )
+                    }
+                  />{" "}
+                  {t.title}
+                </label>
+              ))}
+          </fieldset>
+        )}
         {estimate ? (
           <div className="soft-note">
             <span>

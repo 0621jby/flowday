@@ -34,6 +34,7 @@ import {
 import { clockTime } from "@/modules/planning/scheduler";
 import { TimeInput } from "./time-controls";
 import { ApplyCalendarDay } from "./apply-calendar-day";
+import { withOccurrences } from "@/modules/core/recurrence";
 import { CalendarTaskPool } from "./calendar-task-pool";
 import type { CalendarProps } from "./planning-calendar";
 
@@ -113,9 +114,11 @@ export function MobileCalendar({
     if (!draft && modal?.open) modal.close();
   }, [draft]);
 
-  const available = calendarTaskPool(state, now);
+  const visibleWeek = weekDays(date);
+  const available = calendarTaskPool(state, now, visibleWeek);
   const selected = available.find(({ task }) => task.id === selectedId);
-  const editedTask = state.tasks.find((task) => task.id === draft?.taskId);
+  const projectedTasks = withOccurrences(state, visibleWeek, today).tasks;
+  const editedTask = projectedTasks.find((task) => task.id === draft?.taskId);
   const editedBlock =
     draft && !draft.adding
       ? state.blocks.find(
@@ -410,14 +413,19 @@ export function MobileCalendar({
         </button>
       </div>
       <div className="mobile-week-days" role="group" aria-label="选择本周日期">
-        {weekDays(date).map((day) => {
+        {visibleWeek.map((day) => {
           const ids = new Set(
             state.blocks
               .filter((block) => block.date === day)
               .map((block) => block.taskId),
           );
-          state.tasks
-            .filter((task) => task.date === day && !task.execution?.abandonedAt)
+          projectedTasks
+            .filter(
+              (task) =>
+                task.date === day &&
+                !task.execution?.abandonedAt &&
+                !task.execution?.recurrence,
+            )
             .forEach((task) => ids.add(task.id));
           return (
             <button
@@ -719,7 +727,7 @@ export function MobileCalendar({
                 {clockTime(b.start)}–{clockTime(b.end)}
               </span>
               <strong>
-                {state.tasks.find((t) => t.id === b.taskId)?.title}
+                {projectedTasks.find((t) => t.id === b.taskId)?.title}
               </strong>
             </div>
           ))}
@@ -727,7 +735,7 @@ export function MobileCalendar({
             <div className="auto-row deferred-row" key={b.taskId}>
               <span>{b.reason}</span>
               <strong>
-                {state.tasks.find((t) => t.id === b.taskId)?.title}
+                {projectedTasks.find((t) => t.id === b.taskId)?.title}
               </strong>
             </div>
           ))}
