@@ -1,13 +1,19 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Leaf } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Leaf } from "lucide-react";
+import { LocalWorkspaceRepository } from "@/modules/core/repository";
 import "./cloud.css";
 
 export function AuthForm({ configured }: { configured: boolean }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [hasLocalData, setHasLocalData] = useState(false);
   useEffect(() => {
+    try {
+      setHasLocalData(!!new LocalWorkspaceRepository().load());
+    } catch {}
     if (new URLSearchParams(location.search).has("verification"))
       setMessage(
         "验证链接未能完成登录，请在收到邮件的同一浏览器打开，或尝试使用密码登录。",
@@ -16,19 +22,16 @@ export function AuthForm({ configured }: { configured: boolean }) {
   return (
     <main className="auth-shell">
       <section className="panel auth-card">
-        <a className="auth-brand" href="/">
+        <div className="auth-brand">
           <Leaf /> FlowDay.
-        </a>
-        <h1>
-          {mode === "login" ? "回来，继续向前一点" : "给重要的事，留一个位置"}
-        </h1>
-        <p className="muted">登录后，任务、目标和复盘会保存在你的账户中。</p>
+        </div>
+        <h1>{mode === "login" ? "登录 FlowDay" : "注册 FlowDay"}</h1>
         {!configured ? (
           <>
             <p role="status">
               云端服务尚未配置。当前数据仍保存在本浏览器，不会上传。
             </p>
-            <a className="button primary" href="/">
+            <a className="button primary" href="/try">
               继续本地体验
             </a>
           </>
@@ -36,24 +39,30 @@ export function AuthForm({ configured }: { configured: boolean }) {
           <>
             <div className="auth-tabs">
               <button
+                type="button"
+                aria-pressed={mode === "login"}
                 className={
                   mode === "login" ? "button primary" : "button secondary"
                 }
                 disabled={busy}
                 onClick={() => {
                   setMode("login");
+                  setShowPassword(false);
                   setMessage("");
                 }}
               >
                 登录
               </button>
               <button
+                type="button"
+                aria-pressed={mode === "signup"}
                 className={
                   mode === "signup" ? "button primary" : "button secondary"
                 }
                 disabled={busy}
                 onClick={() => {
                   setMode("signup");
+                  setShowPassword(false);
                   setMessage("");
                 }}
               >
@@ -102,27 +111,40 @@ export function AuthForm({ configured }: { configured: boolean }) {
                 <input
                   name="email"
                   type="email"
+                  placeholder="name@example.com"
                   autoComplete="email"
                   required
                   maxLength={254}
                   disabled={busy}
                 />
               </label>
-              <label>
-                密码
-                <input
-                  key={mode}
-                  name="password"
-                  type="password"
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
-                  minLength={mode === "signup" ? 12 : 1}
-                  maxLength={128}
-                  required
-                  disabled={busy}
-                />
-              </label>
+              <div className="auth-password-field">
+                <label htmlFor="auth-password">密码</label>
+                <div className="auth-password">
+                  <input
+                    key={mode}
+                    id="auth-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={mode === "login" ? "输入密码" : "设置账户密码"}
+                    autoComplete={
+                      mode === "login" ? "current-password" : "new-password"
+                    }
+                    minLength={mode === "signup" ? 12 : 1}
+                    maxLength={128}
+                    required
+                    disabled={busy}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
               {mode === "signup" && (
                 <small>至少 12 位，包含字母和数字。请使用独立密码。</small>
               )}
@@ -134,9 +156,14 @@ export function AuthForm({ configured }: { configured: boolean }) {
                     : "创建账户"}
               </button>
             </form>
-            <p className="muted">
-              本地数据不会自动上传。登录后可以预览并确认迁移。
-            </p>
+            {hasLocalData && (
+              <p className="auth-local-notice">
+                本地数据不会自动上传。登录后可以预览并确认迁移。
+              </p>
+            )}
+            <a className="text-button auth-try-link" href="/try">
+              先不登录，本地体验一下 <ArrowRight size={16} />
+            </a>
           </>
         )}
         {message && (

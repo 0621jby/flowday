@@ -13,10 +13,10 @@
 }
 .journal-navigation input {
   padding: 10px;
-  border: 1px solid #dde5d4;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: white;
-  color: #5c7450;
+  background: var(--surface);
+  color: var(--text-secondary);
 }
 .journal-date-controls {
   display: flex;
@@ -25,16 +25,16 @@
 }
 .journal-navigation > span {
   font-size: 11px;
-  color: #7e9271;
+  color: var(--muted);
   margin-left: auto;
 }
 .journal-warning {
   padding: 15px;
-  background: #fff6e7;
+  background: var(--surface-muted);
   border: 1px solid #e8d5b7;
   border-radius: 9px;
   margin-bottom: 18px;
-  color: #997643;
+  color: light-dark(#885629, #e1b786);
   font-size: 12px;
   line-height: 1.9;
 }
@@ -46,7 +46,7 @@
 }
 .journal-summary {
   padding: 23px;
-  color: #839773;
+  color: var(--muted);
 }
 .journal-summary h2 {
   margin: 15px 0;
@@ -57,7 +57,7 @@
 }
 .journal-summary strong {
   font-size: 26px;
-  color: #5d7f4b;
+  color: var(--muted);
   font-weight: 500;
   margin-right: 8px;
 }
@@ -76,7 +76,7 @@
 }
 .journal-history h2 span {
   font-size: 10px;
-  color: #93a080;
+  color: var(--muted);
   font-weight: 400;
 }
 .journal-history > div {
@@ -87,16 +87,16 @@
   display: block;
   width: 100%;
   text-align: left;
-  background: #f9fbf5;
-  border: 1px solid #edf0e5;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px;
   margin-bottom: 10px;
-  color: #718a60;
+  color: var(--muted);
 }
 .journal-history button.selected {
   border-color: #a8c393;
-  background: #eff5e7;
+  background: var(--green-soft);
 }
 .journal-history button strong {
   display: flex;
@@ -115,17 +115,50 @@
 .journal-history button small {
   display: block;
   font-size: 10px;
-  color: #98a589;
+  color: var(--muted);
   margin-top: 6px;
 }
 .journal-storage {
   font-size: 10px;
   line-height: 1.9;
-  color: #899a78;
+  color: var(--muted);
   margin-top: 18px;
 }
+.review-form .field textarea {
+  --journal-step: 1.85em;
+  line-height: var(--journal-step);
+  background-image: linear-gradient(
+    transparent calc(100% - 1px),
+    color-mix(in srgb, var(--green) 18%, transparent) 0
+  );
+  background-size: 100% var(--journal-step);
+  background-origin: content-box;
+  background-attachment: local;
+}
+.journal-summary .button {
+  margin-top: 12px;
+}
+.doodle-paper {
+  position: relative;
+  box-shadow:
+    var(--shadow-paper),
+    0 9px 10px -10px #28453388;
+  border-radius: 10px;
+}
+.doodle-paper::before {
+  content: "";
+  position: absolute;
+  width: 72px;
+  height: 15px;
+  top: -5px;
+  left: calc(50% - 36px);
+  background: var(--paper-grain), light-dark(#d9bd8380, #a9906380);
+  clip-path: polygon(2% 0, 100% 0, 97% 100%, 0 100%);
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
 .doodle-section {
-  border-top: 1px solid #e8eddf;
+  border-top: 1px solid var(--border);
   padding-top: 20px;
 }
 .doodle-heading {
@@ -139,12 +172,12 @@
 }
 .doodle-heading h3 span {
   font-size: 10px;
-  color: #9daa8d;
+  color: var(--muted);
   font-weight: 400;
 }
 .doodle-heading p {
   font-size: 11px;
-  color: #91a080;
+  color: var(--muted);
   margin-top: 8px;
 }
 .doodle-tools {
@@ -167,26 +200,29 @@
 }
 .doodle-tools label {
   font-size: 10px;
-  color: #8a9a78;
+  color: var(--muted);
   display: flex;
   gap: 5px;
   align-items: center;
 }
 .doodle-tools select {
   padding: 5px;
-  border: 1px solid #e2e8d8;
+  border: 1px solid var(--border);
   border-radius: 5px;
-  background: white;
-  color: #718763;
+  background: var(--surface);
+  color: var(--muted);
 }
 .doodle-pad {
   display: block;
   width: 100%;
   aspect-ratio: 5/3;
-  border: 1px solid #e2e9d8;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background-color: #fdfcf7;
-  background-image: radial-gradient(#dce5d0 0.7px, transparent 0.7px);
+  background-color: var(--surface-muted);
+  background-image: radial-gradient(
+    var(--border-strong) 0.7px,
+    transparent 0.7px
+  );
   background-size: 16px 16px;
   touch-action: pan-y;
 }
@@ -200,7 +236,7 @@
 }
 .chart-caption {
   font-size: 10px;
-  color: #829571;
+  color: var(--muted);
   line-height: 1.9;
   padding: 0 22px 16px;
 }
@@ -306,7 +342,8 @@
     font-size: 10px;
   }
   .journal-summary {
-    display: none;
+    padding: 16px;
+    margin-bottom: 12px;
   }
   .journal-history {
     margin-top: 0;

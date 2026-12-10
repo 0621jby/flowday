@@ -87,7 +87,7 @@ test("focus lifecycle survives reload and appears in the growth report", async (
   await expect(
     page
       .getByRole("row")
-      .filter({ hasText: "完成次数" })
+      .filter({ hasText: "完成记录次数" })
       .getByRole("cell")
       .first(),
   ).toHaveText("1");

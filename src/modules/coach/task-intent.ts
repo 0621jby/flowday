@@ -1,4 +1,4 @@
-import type { AppState } from "../core/model";
+import { localDate, type AppState, type Task } from "../core/model";
 import { dayAvailability } from "../planning/availability";
 import { addDays, parseDay, weekDays } from "../planning/calendar";
 import type { coachClock } from "./context";
@@ -77,7 +77,7 @@ function clockCandidates(match: RegExpMatchArray) {
 function timing(
   state: AppState,
   text: string,
-  clock: Clock,
+  clock: Pick<Clock, "day">,
   baseDate: string,
   fallbackMinutes?: number,
 ) {
@@ -156,6 +156,67 @@ function tidy(text: string) {
     .replace(/[。！？!？\s]+$/, "")
     .replace(/^(?:「|『|“|《|")|(?:」|』|”|》|")$/g, "")
     .trim();
+}
+
+export function parseQuickTaskInput(
+  input: string,
+  state: AppState,
+  now = new Date(),
+): Pick<Task, "title"> &
+  Partial<Pick<Task, "date" | "minutes" | "priority" | "goalId">> {
+  const fallback = { title: input.trim() };
+  const text = fallback.title.normalize("NFKC");
+  const goalTags = [...text.matchAll(/(?:^|\s)#([^\s#]+)/g)];
+  if (goalTags.length > 1) return fallback;
+  const tag = goalTags[0];
+  const goalName = tag?.[1].toLocaleLowerCase();
+  const goals = goalName
+    ? state.goals.filter((goal) =>
+        goal.title.normalize("NFKC").toLocaleLowerCase().startsWith(goalName),
+      )
+    : [];
+  const exact = goals.filter(
+    (goal) => goal.title.normalize("NFKC").toLocaleLowerCase() === goalName,
+  );
+  const matches = exact.length ? exact : goals;
+  if (tag && matches.length !== 1) return fallback;
+
+  const content = tag ? text.replace(tag[0], " ") : text;
+  if (
+    [dayPattern, durationPattern, /[高中低]优先级/].some(
+      (pattern) =>
+        [...content.matchAll(new RegExp(pattern.source, "g"))].length > 1,
+    )
+  )
+    return fallback;
+  try {
+    const day = localDate(now);
+    const parsed = timing(state, content, { day }, day);
+    const title = tidy(content.match(quote)?.[1] ?? parsed.title).replace(
+      /\s+/g,
+      " ",
+    );
+    if (
+      !title ||
+      "start" in parsed ||
+      (parsed.minutes !== undefined &&
+        (!Number.isInteger(parsed.minutes) ||
+          parsed.minutes < 5 ||
+          parsed.minutes > 480))
+    )
+      return fallback;
+    if (!parsed.date && !parsed.minutes && !parsed.priority && !tag)
+      return fallback;
+    return {
+      title,
+      date: parsed.date,
+      minutes: parsed.minutes,
+      priority: parsed.priority,
+      goalId: matches[0]?.id,
+    };
+  } catch {
+    return fallback;
+  }
 }
 
 export function interpretTaskIntent(

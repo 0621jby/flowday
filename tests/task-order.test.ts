@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { seedState, type Task } from "../src/modules/core/model";
-import { orderTasks, selectTodayTasks } from "../src/modules/core/task-order";
+import {
+  orderTasks,
+  selectOverdueTasks,
+  selectTodayTasks,
+} from "../src/modules/core/task-order";
 
 function task(
   id: string,
@@ -110,4 +114,32 @@ it("shows today's split children and pending reservations once, with completed t
   expect(selectTodayTasks(tasks, blocks, today).map((item) => item.id)).toEqual(
     ["reserved", "child", "done"],
   );
+});
+
+it("sorts overdue tasks by priority and date and excludes undated, finished, abandoned and split parents", () => {
+  const today = "2026-12-10";
+  const date = "2026-12-09";
+  const tasks = [
+    { ...task("undated", "high"), date: "" },
+    { ...task("today", "high"), date: today },
+    { ...task("done", "high", "done"), date },
+    {
+      ...task("abandoned", "high"),
+      date,
+      execution: { abandonedAt: "2026-12-09T09:00:00Z" },
+    },
+    { ...task("parent", "high"), date },
+    { ...task("low", "low"), date: "2026-12-01" },
+    { ...task("high-later", "high"), date },
+    {
+      ...task("high-child", "high"),
+      date: "2026-12-08",
+      execution: { parentId: "parent" },
+    },
+  ];
+  expect(selectOverdueTasks(tasks, today).map((entry) => entry.id)).toEqual([
+    "high-child",
+    "high-later",
+    "low",
+  ]);
 });

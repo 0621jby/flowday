@@ -110,66 +110,68 @@ export function DoodlePad({
           清空
         </button>
       </div>
-      <svg
-        viewBox="0 0 1000 600"
-        role="img"
-        aria-label="心情涂鸦画布；不方便绘画时可使用上方文字复盘"
-        className={`doodle-pad ${enabled ? "drawing" : ""}`}
-        onPointerDown={(e) => {
-          if (
-            !enabled ||
-            value.length >= 40 ||
-            e.button !== 0 ||
-            current.current
-          )
-            return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const stroke = { color, size, points: [point(e)] };
-          current.current = stroke;
-          setActive(stroke);
-        }}
-        onPointerMove={(e) => {
-          if (!current.current) return;
-          let points = current.current.points;
-          if (points.length >= 200)
-            points = points.filter((_, i) => i % 2 === 0);
-          const next = point(e);
-          const last = points.at(-1)!;
-          if (Math.abs(last[0] - next[0]) + Math.abs(last[1] - next[1]) < 3)
-            return;
-          const stroke = { ...current.current, points: [...points, next] };
-          current.current = stroke;
-          setActive(stroke);
-        }}
-        onPointerUp={finish}
-        onPointerCancel={() => {
-          current.current = null;
-          setActive(null);
-        }}
-      >
-        {[...value, ...(active ? [active] : [])].map((stroke, i) =>
-          stroke.points.length === 1 ? (
-            <circle
-              key={i}
-              cx={stroke.points[0][0]}
-              cy={stroke.points[0][1]}
-              r={stroke.size / 2}
-              fill={stroke.color}
-            />
-          ) : (
-            <polyline
-              key={i}
-              points={stroke.points.map((p) => p.join(",")).join(" ")}
-              fill="none"
-              stroke={stroke.color}
-              strokeWidth={stroke.size}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ),
-        )}
-      </svg>
+      <div className="doodle-paper">
+        <svg
+          viewBox="0 0 1000 600"
+          role="img"
+          aria-label="心情涂鸦画布；不方便绘画时可使用上方文字复盘"
+          className={`doodle-pad ${enabled ? "drawing" : ""}`}
+          onPointerDown={(e) => {
+            if (
+              !enabled ||
+              value.length >= 40 ||
+              e.button !== 0 ||
+              current.current
+            )
+              return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const stroke = { color, size, points: [point(e)] };
+            current.current = stroke;
+            setActive(stroke);
+          }}
+          onPointerMove={(e) => {
+            if (!current.current) return;
+            let points = current.current.points;
+            if (points.length >= 200)
+              points = points.filter((_, i) => i % 2 === 0);
+            const next = point(e);
+            const last = points.at(-1)!;
+            if (Math.abs(last[0] - next[0]) + Math.abs(last[1] - next[1]) < 3)
+              return;
+            const stroke = { ...current.current, points: [...points, next] };
+            current.current = stroke;
+            setActive(stroke);
+          }}
+          onPointerUp={finish}
+          onPointerCancel={() => {
+            current.current = null;
+            setActive(null);
+          }}
+        >
+          {[...value, ...(active ? [active] : [])].map((stroke, i) =>
+            stroke.points.length === 1 ? (
+              <circle
+                key={i}
+                cx={stroke.points[0][0]}
+                cy={stroke.points[0][1]}
+                r={stroke.size / 2}
+                fill={stroke.color}
+              />
+            ) : (
+              <polyline
+                key={i}
+                points={stroke.points.map((p) => p.join(",")).join(" ")}
+                fill="none"
+                stroke={stroke.color}
+                strokeWidth={stroke.size}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ),
+          )}
+        </svg>
+      </div>
       <p className="muted">
         {value.length >= 40
           ? "已达到本页 40 笔上限，可撤销或清空后继续。"

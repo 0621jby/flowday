@@ -5,10 +5,12 @@ export function Modal({
   title,
   onClose,
   children,
+  fullscreen = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  fullscreen?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -51,7 +53,9 @@ export function Modal({
   }, []);
   return (
     <div
-      className="modal-backdrop"
+      className={
+        fullscreen ? "modal-backdrop fullscreen-backdrop" : "modal-backdrop"
+      }
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -62,3 +62,20 @@ export function selectTodayTasks(
     }),
   );
 }
+
+export function selectOverdueTasks(tasks: readonly Task[], today: string) {
+  const parents = new Set(tasks.map((task) => task.execution?.parentId));
+  return tasks
+    .filter(
+      (task) =>
+        isPending(task) &&
+        !!task.date &&
+        task.date < today &&
+        !parents.has(task.id),
+    )
+    .sort(
+      (a, b) =>
+        priorityRank[a.priority] - priorityRank[b.priority] ||
+        a.date.localeCompare(b.date),
+    );
+}

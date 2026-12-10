@@ -1,9 +1,9 @@
 .ai-coach {
   margin-top: 20px;
   padding: 20px;
-  border: 1px solid #dce5d4;
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: #f8faf4;
+  background: var(--surface-muted);
   color: var(--text, #283e33);
 }
 .ai-coach-heading {
@@ -47,9 +47,9 @@
 .ai-guide {
   min-width: 0;
   padding: 12px;
-  border: 1px solid #dce5d4;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #f1f5eb;
+  background: var(--green-soft);
 }
 .ai-guide-group {
   min-width: 0;
@@ -71,17 +71,17 @@
 .ai-guide-option {
   min-height: 32px;
   padding: 5px 9px;
-  border: 1px solid #d0ddc8;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: #fcfdf9;
-  color: #38503c;
+  background: var(--surface);
+  color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
 }
 .ai-guide-option[aria-pressed="true"] {
-  color: #214a32;
+  color: var(--text-secondary);
   border-color: #598069;
-  background: #dcebd9;
+  background: var(--green-soft);
   box-shadow: inset 0 0 0 1px #598069;
 }
 .ai-guide-option:focus-visible {
@@ -100,9 +100,9 @@
 .ai-coach input[type="date"] {
   width: 100%;
   padding: 10px;
-  border: 1px solid #d9e1d1;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   color: inherit;
 }
 .ai-coach-input .ai-check {
@@ -121,21 +121,21 @@
 .ai-coach small {
   font-size: 11px;
   line-height: 1.8;
-  color: #6b7c65;
+  color: var(--muted);
 }
 .ai-error {
   padding: 12px;
-  background: #fff0e9;
-  color: #8f4b36;
+  background: var(--rose-soft);
+  color: light-dark(#8f4b36, #e1b786);
   border-radius: 8px;
 }
 .ai-success {
   padding: 12px;
-  background: #e8f2df;
+  background: var(--green-soft);
   border-radius: 8px;
 }
 .ai-preview {
-  border-top: 1px solid #dce5d4;
+  border-top: 1px solid var(--border);
   margin-top: 22px;
   overflow-wrap: anywhere;
 }
@@ -143,12 +143,12 @@
   padding: 6px 14px;
   border-left: 3px solid #a4bc96;
   margin: 12px 0;
-  background: #f0f4e9;
+  background: var(--green-soft);
 }
 .ai-confirm {
   margin-top: 20px;
   padding-top: 10px;
-  border-top: 1px solid #dce5d4;
+  border-top: 1px solid var(--border);
 }
 .ai-entry {
   display: flex;
@@ -165,16 +165,16 @@
 }
 .ai-coach summary {
   cursor: pointer;
-  color: #467d5d;
+  color: var(--text-secondary);
 }
 .ai-rule-fallback {
   margin-top: 24px;
-  border-top: 1px solid #e2e7da;
+  border-top: 1px solid var(--border);
   padding-top: 16px;
 }
 .ai-rule-fallback > summary {
   cursor: pointer;
-  color: #62735b;
+  color: var(--text-secondary);
 }
 @media (max-width: 700px) {
   .ai-coach {

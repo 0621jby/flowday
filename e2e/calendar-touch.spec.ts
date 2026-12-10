@@ -43,6 +43,7 @@ test.describe("mobile calendar", () => {
   test("the right task rail stays beside the timeline while scheduling across dates", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
     await prepare(page);
     await page
       .getByRole("navigation", { name: "移动导航" })
@@ -54,6 +55,9 @@ test.describe("mobile calendar", () => {
     await expect(page.locator(".queue-scroll,.calendar-scroll")).toHaveCount(0);
     const rail = page.getByRole("complementary", { name: "待安排任务" });
     await expect(rail).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: "全部", exact: true }),
+    ).toHaveCSS("white-space", "nowrap");
     await expect(page.locator(".mobile-timeline")).toBeVisible();
     expect((await rail.boundingBox())!.x).toBeGreaterThan(
       (await page.locator(".mobile-timeline").boundingBox())!.x,
@@ -469,6 +473,39 @@ test("desktop keeps the seven-column week and drag-to-schedule", async ({
 
 test.describe("desktop week viewport", () => {
   test.use({ timezoneId: "Asia/Shanghai" });
+
+  test("the week uses the full row at 900px and the sidebar fits at 1280×800", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 800 });
+    await prepare(page);
+    await page.getByRole("button", { name: "计划日历", exact: true }).click();
+    const board = page.locator(".calendar-board");
+    const side = page.locator(".calendar-side");
+    await expect(board).toBeVisible();
+    const stackedBoard = (await board.boundingBox())!;
+    const stackedSide = (await side.boundingBox())!;
+    expect(stackedBoard.x).toBeCloseTo(stackedSide.x);
+    expect(stackedBoard.width).toBeCloseTo(stackedSide.width);
+    expect(stackedBoard.y + stackedBoard.height).toBeLessThan(stackedSide.y);
+
+    for (const [width, height] of [
+      [1280, 800],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const wideBoard = (await board.boundingBox())!;
+      const wideSide = (await side.boundingBox())!;
+      expect(wideBoard.y).toBeCloseTo(wideSide.y);
+      expect(wideBoard.x + wideBoard.width).toBeLessThan(wideSide.x);
+      await expect(
+        page.getByRole("button", { name: "个人设置", exact: true }),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".sidebar .profile")).toBeInViewport({
+        ratio: 1,
+      });
+    }
+  });
 
   test("opens around yesterday and today and pins the time rail while scrolling", async ({
     page,

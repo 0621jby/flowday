@@ -19,7 +19,6 @@ import {
   ListTodo,
   LoaderCircle,
   MessageCircle,
-  Pause,
   Play,
   Plus,
   Search,
@@ -37,12 +36,24 @@ import {
 } from "./adaptive-execution";
 import {
   executionCommand,
+  focusSeconds,
   isPending,
   removeTaskLinks,
   taskPhase,
   taskStatusLabels,
 } from "@/modules/core/execution";
 import { loadForDay } from "@/modules/core/growth";
+import {
+  formatDuration,
+  formatTimer,
+  wholeMinutes,
+} from "@/modules/core/format";
+import { FocusZen } from "./workspace/focus-zen";
+import { ThemeControl } from "./workspace/theme-control";
+import { TodayView } from "./workspace/today-view";
+import { WorkspaceEmpty } from "./workspace/workspace-empty";
+import { InkCheck, PlantStamp } from "./workspace/paper-art";
+import type { parseQuickTaskInput } from "@/modules/coach/task-intent";
 import { AiCoachPanel } from "./ai-coach";
 import type { CoachInput } from "@/modules/coach/schema";
 import { ReviewJournal } from "@/components/review-journal";
@@ -67,6 +78,7 @@ import {
   currentTask,
   orderTasks,
   selectTodayTasks,
+  selectOverdueTasks,
   type TaskOrder,
 } from "@/modules/core/task-order";
 import {
@@ -77,7 +89,7 @@ import {
   uid,
 } from "@/modules/core/model";
 import { PlanningCalendar } from "@/components/planning-calendar";
-import { applyCalendarChange } from "@/modules/planning/calendar";
+import { addDays, applyCalendarChange } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { recoverySuggestion, type Obstacle } from "@/modules/coach/coach";
 import { FeedbackForm } from "./feedback-form";
@@ -98,30 +110,13 @@ const navItems = [
   { id: "insights", label: "数据洞察", icon: BarChart3 },
 ] as const;
 const priorityLabel = { high: "高优先级", medium: "中优先级", low: "低优先级" };
-function minutesLabel(m: number) {
-  return m >= 60
-    ? `${Math.floor(m / 60)} 小时${m % 60 ? ` ${m % 60} 分钟` : ""}`
-    : `${m} 分钟`;
-}
-function Empty({
-  title,
-  detail,
-  action,
+export function Workspace({
+  account,
+  tryMode = false,
 }: {
-  title: string;
-  detail: string;
-  action?: ReactNode;
+  account?: Account;
+  tryMode?: boolean;
 }) {
-  return (
-    <div className="empty">
-      <Leaf size={30} />
-      <h3>{title}</h3>
-      <p>{detail}</p>
-      {action}
-    </div>
-  );
-}
-export function Workspace({ account }: { account?: Account }) {
   const {
     state,
     calendarState,
@@ -350,9 +345,6 @@ export function Workspace({ account }: { account?: Account }) {
   );
   const executionLoad = loadForDay(state, today, clock);
   const plannedMinutes = executionLoad.requested;
-  const progress = todayTasks.length
-    ? Math.round((doneToday.length / todayTasks.length) * 100)
-    : 0;
   const session = state.session;
   const sessionTask = state.tasks.find((t) => t.id === session?.taskId);
   const topTask = sessionTask ?? recommendation.task;
@@ -360,16 +352,75 @@ export function Workspace({ account }: { account?: Account }) {
     recommendation.block?.taskId === topTask?.id
       ? recommendation.block
       : undefined;
-  const elapsed = session
-    ? session.accumulated +
-      (session.running
-        ? Math.max(0, Math.floor((now - session.startedAt) / 1000))
-        : 0)
-    : 0;
+  const elapsed = session ? focusSeconds(session, now) : 0;
   const goalOf = (t: Task) => state.goals.find((g) => g.id === t.goalId);
-  const focusSeconds = state.events
+  const recordedFocusSeconds = state.events
     .filter((e) => e.type === "focus" && localDate(new Date(e.at)) === today)
     .reduce((n, e) => n + (e.seconds ?? 0), 0);
+  const totalFocusMinutes = account
+    ? totals?.focusMinutes
+    : view === "insights"
+      ? wholeMinutes(
+          state.events.reduce(
+            (sum, event) =>
+              sum + (event.type === "focus" ? (event.seconds ?? 0) : 0),
+            0,
+          ),
+        )
+      : undefined;
+  const overdue = view === "today" ? overdueForToday(state) : [];
+  function overdueForToday(workspace: AppState) {
+    const scheduled = new Set(
+      workspace.blocks
+        .filter((block) => block.date === today)
+        .map((block) => block.taskId),
+    );
+    return selectOverdueTasks(workspace.tasks, today).filter(
+      (task) =>
+        !scheduled.has(task.id) && task.id !== workspace.session?.taskId,
+    );
+  }
+  async function moveOverdue(selected: Task[], when: "today" | "tomorrow") {
+    const snapshot = new Map(selected.map((task) => [task.id, task.date]));
+    const date = when === "today" ? today : addDays(today, 1);
+    return commit(
+      (workspace) => {
+        const movable = new Set(
+          overdueForToday(workspace)
+            .filter((task) => snapshot.get(task.id) === task.date)
+            .map((task) => task.id),
+        );
+        if (movable.size !== snapshot.size)
+          throw new Error("这些任务已有更新，请核对后重试。");
+        return {
+          ...workspace,
+          tasks: workspace.tasks.map((task) =>
+            movable.has(task.id) ? { ...task, date } : task,
+          ),
+        };
+      },
+      when === "today" ? "已放到今天" : "已顺延到明天",
+    );
+  }
+  async function quickAdd(input: ReturnType<typeof parseQuickTaskInput>) {
+    const task: Task = {
+      id: uid(),
+      title: input.title,
+      notes: "",
+      date: input.date ?? today,
+      minutes: input.minutes ?? 30,
+      priority: input.priority ?? "medium",
+      goalId: input.goalId ?? null,
+      createdAt: new Date().toISOString(),
+      status: "todo",
+      completedAt: null,
+    };
+    if (account) return queueTask(task);
+    return commit(
+      (workspace) => ({ ...workspace, tasks: [...workspace.tasks, task] }),
+      "新任务已添加",
+    );
+  }
   async function commit(
     change: (s: AppState) => AppState,
     message?: string,
@@ -442,7 +493,7 @@ export function Workspace({ account }: { account?: Account }) {
               : `完成 ${task.title}`
         }
       >
-        {task.status === "done" ? <Check size={14} /> : null}
+        {task.status === "done" && <InkCheck />}
       </button>
       <button
         className="task-main"
@@ -546,7 +597,7 @@ export function Workspace({ account }: { account?: Account }) {
           </nav>
           <div className="sidebar-bottom">
             <div className="quiet-card">
-              <span className="quiet-art">✳</span>
+              <PlantStamp className="quiet-art" />
               <strong>进步，不必匆忙。</strong>
               <p>每天一小步，也能走很远。</p>
             </div>
@@ -642,6 +693,13 @@ export function Workspace({ account }: { account?: Account }) {
                   <div className="topbar-account-menu" id="topbar-account-menu">
                     <button
                       type="button"
+                      className="text-button mobile-insights-link"
+                      onClick={() => navigate("insights")}
+                    >
+                      <BarChart3 size={16} /> 数据洞察
+                    </button>
+                    <button
+                      type="button"
                       className="text-button"
                       onClick={() => {
                         navigate("settings");
@@ -663,10 +721,12 @@ export function Workspace({ account }: { account?: Account }) {
                     ? "当前使用云端账户，数据按账户隔离保存。"
                     : "当前为本地版本，数据保存在此浏览器。"}
                 </p>
-                <p>
-                  AI
-                  教练提供预览后确认的建议，真实模型连接状态见教练面板；规则教练仍可直接使用。
-                </p>
+                {!tryMode && (
+                  <p>
+                    AI
+                    教练提供预览后确认的建议，真实模型连接状态见教练面板；规则教练仍可直接使用。
+                  </p>
+                )}
                 <button
                   className="text-button"
                   onClick={() => {
@@ -679,6 +739,14 @@ export function Workspace({ account }: { account?: Account }) {
               </div>
             )}
           </header>
+          {tryMode && (
+            <div className="try-banner">
+              <span>本地体验中 · 数据保存在本浏览器</span>
+              <a href="/auth">
+                登录同步到云端 <ArrowRight size={14} />
+              </a>
+            </div>
+          )}
           <main className="workspace-content" id="main">
             {account && taskDrafts.length > 0 && (!online || taskSyncError) && (
               <section
@@ -851,366 +919,42 @@ export function Workspace({ account }: { account?: Account }) {
               </div>
             )}
             {view === "today" && (
-              <>
-                <section className="page-heading">
-                  <div>
-                    <div className="eyebrow">
-                      <Sun size={15} />
-                      {new Date(now).toLocaleDateString("zh-CN", {
-                        month: "long",
-                        day: "numeric",
-                        weekday: "long",
-                      })}
-                    </div>
-                    <h1>
-                      我的一天<span className="sun-doodle">☀</span>
-                    </h1>
-                  </div>
-                  <button
-                    className="button secondary"
-                    onClick={() => {
-                      setView("plan");
-                    }}
-                  >
-                    <CalendarDays size={16} />
-                    规划今天
-                  </button>
-                </section>
-                <div className="dashboard-grid">
-                  <div className="main-column">
-                    <section className="focus-hero">
-                      <div className="hero-top">
-                        <span>
-                          <span className="pulse-dot" />
-                          {sessionTask
-                            ? session?.running
-                              ? "专注中"
-                              : "专注已暂停"
-                            : "当前任务"}
-                        </span>
-                      </div>
-                      <div className="hero-content">
-                        <div className="hero-copy">
-                          <h2>
-                            {topTask?.title ??
-                              (pendingToday.length > 0
-                                ? "今日任务待同步"
-                                : doneToday.length
-                                  ? "今日任务已完成"
-                                  : "今天还没有任务")}
-                          </h2>
-                          {topTask?.notes && <p>{topTask.notes}</p>}
-                          <div className="hero-meta">
-                            {topTask && (
-                              <span>
-                                <Clock3 size={14} />
-                                {currentReservation
-                                  ? `${clockTime(currentReservation.start)}–${clockTime(currentReservation.end)}`
-                                  : `预计 ${topTask.minutes} 分钟`}
-                              </span>
-                            )}
-                            {topTask && goalOf(topTask) && (
-                              <span>
-                                <Target size={14} />
-                                {goalOf(topTask)?.title}
-                              </span>
-                            )}
-                          </div>
-                          <div className="hero-buttons">
-                            <button
-                              className="button light"
-                              onClick={() =>
-                                topTask ? startTask(topTask) : openNewTask()
-                              }
-                            >
-                              <Play size={15} fill="currentColor" />
-                              {sessionTask
-                                ? "查看专注"
-                                : topTask
-                                  ? "开始专注"
-                                  : "添加新的任务"}
-                            </button>
-                            {topTask && (
-                              <button
-                                className="hero-link"
-                                onClick={() => {
-                                  setCoachTask(topTask);
-                                  setObstacle("large");
-                                }}
-                              >
-                                有点难开始？
-                                <ArrowUpRight size={14} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <div className="hero-visual" aria-hidden="true">
-                          <div className="orbit one" />
-                          <div className="orbit two" />
-                          <div className="plant-stem" />
-                          <div className="plant-leaf leaf-one" />
-                          <div className="plant-leaf leaf-two" />
-                          <div className="plant-leaf leaf-three" />
-                          <div className="plant-pot" />
-                          <span className="star s1">✧</span>
-                          <span className="star s2">✦</span>
-                        </div>
-                      </div>
-                    </section>
-                    <section className="panel task-panel">
-                      <div className="section-heading">
-                        <h2>
-                          今日任务{" "}
-                          <span className="count-badge">
-                            {todayTasks.length}
-                          </span>
-                        </h2>
-                        <button
-                          className="text-button"
-                          onClick={() => openNewTask()}
-                        >
-                          <Plus size={15} />
-                          添加任务
-                        </button>
-                      </div>
-                      <div className="tabs">
-                        <button
-                          className={filter === "all" ? "selected" : ""}
-                          onClick={() => setFilter("all")}
-                        >
-                          全部 <span>{todayTasks.length}</span>
-                        </button>
-                        <button
-                          className={filter === "todo" ? "selected" : ""}
-                          onClick={() => setFilter("todo")}
-                        >
-                          待完成 <span>{pendingToday.length}</span>
-                        </button>
-                        <button
-                          className={filter === "done" ? "selected" : ""}
-                          onClick={() => setFilter("done")}
-                        >
-                          已完成 <span>{doneToday.length}</span>
-                        </button>
-                      </div>
-                      <div>
-                        {todayTasks
-                          .filter(
-                            (t) => filter === "all" || t.status === filter,
-                          )
-                          .map((task) => renderTaskRow(task, true))}
-                      </div>
-                      {todayTasks.filter(
-                        (t) => filter === "all" || t.status === filter,
-                      ).length === 0 && (
-                        <Empty
-                          title={
-                            filter === "done"
-                              ? "每一步，都值得记录"
-                              : "这里留着一点空白"
-                          }
-                          detail={
-                            filter === "done"
-                              ? "完成一项任务后，它会出现在这里。"
-                              : "添加一件今天想推进的小事吧。"
-                          }
-                        />
-                      )}
-                      <button
-                        className="inline-add"
-                        onClick={() => openNewTask()}
-                      >
-                        <Plus size={16} />
-                        添加一个小小的行动…
-                      </button>
-                    </section>
-                    <section className="review-nudge">
-                      <span className="review-icon">
-                        <BookOpen size={21} />
-                      </span>
-                      <div>
-                        <h3>给今天留一个小结</h3>
-                        <p>看见自己的进步，比追赶待办更重要。</p>
-                      </div>
-                      <button
-                        className="text-button"
-                        onClick={() => setView("review")}
-                      >
-                        去复盘 <ArrowRight size={16} />
-                      </button>
-                    </section>
-                  </div>
-                  <aside className="right-column">
-                    <section className="panel rhythm-panel">
-                      <div className="section-heading">
-                        <h2>今天的节奏</h2>
-                        <span className="muted-label">一步一步来</span>
-                      </div>
-                      <div className="progress-area">
-                        <div
-                          className="progress-ring"
-                          style={{
-                            background: `conic-gradient(var(--green) ${progress}%, #edf0e9 0)`,
-                          }}
-                        >
-                          <div>
-                            <strong>
-                              {doneToday.length}
-                              <span> / {todayTasks.length}</span>
-                            </strong>
-                            <small>任务已完成</small>
-                          </div>
-                        </div>
-                        <div className="progress-caption">
-                          {progress === 100 && todayTasks.length
-                            ? "今天也很棒！"
-                            : "每一个开始，都算数。"}
-                        </div>
-                      </div>
-                      <div className="rhythm-stats">
-                        <div>
-                          <span>
-                            <Clock3 size={14} />
-                            预计投入
-                          </span>
-                          <strong>{minutesLabel(plannedMinutes)}</strong>
-                        </div>
-                        <div>
-                          <span>
-                            <Focus size={14} />
-                            已专注
-                          </span>
-                          <strong>
-                            {Math.floor(focusSeconds / 60)} <small>分钟</small>
-                          </strong>
-                        </div>
-                      </div>
-                      <div className="capacity-line">
-                        <span>今天的可用时间</span>
-                        <strong>{minutesLabel(state.settings.capacity)}</strong>
-                      </div>
-                      <div className="capacity-track">
-                        <span
-                          style={{
-                            width: `${Math.min(100, (plannedMinutes / state.settings.capacity) * 100)}%`,
-                            background:
-                              plannedMinutes > state.settings.capacity
-                                ? "#c1814c"
-                                : undefined,
-                          }}
-                        />
-                      </div>
-                      <p className="capacity-note">
-                        {plannedMinutes > state.settings.capacity
-                          ? "任务有些多，试着把一件事留给明天。"
-                          : "留一点缓冲，让计划更从容。"}
-                      </p>
-                    </section>
-                    <section className="coach-card">
-                      <div className="coach-title">
-                        <span className="coach-icon">
-                          <Sparkles size={18} />
-                        </span>
-                        <h2>Flow 教练</h2>
-                        <span className="tiny-tag">规则版</span>
-                      </div>
-                      <h3>
-                        {plannedMinutes > state.settings.capacity
-                          ? "今天，试着做少一点。"
-                          : "先开始，再慢慢进入状态。"}
-                      </h3>
-                      <p>
-                        {plannedMinutes > state.settings.capacity
-                          ? "你的待办超过了可用时间。挑出真正重要的事，其他的可以晚一点。"
-                          : "如果一项任务让你迟迟无法开始，不妨把它变成一个 10 分钟就能做的小行动。"}
-                      </p>
-                      <button
-                        className="coach-action"
-                        onClick={() => {
-                          if (topTask) {
-                            setCoachTask(topTask);
-                            setObstacle("large");
-                          } else openNewTask();
-                        }}
-                      >
-                        帮我迈出第一步 <ArrowRight size={16} />
-                      </button>
-                      {pendingToday.length > 0 && (
-                        <footer className="coach-plan-tools">
-                          <p>
-                            可用 {executionLoad.available} 分钟 · 待做{" "}
-                            {Math.round(plannedMinutes)} 分钟
-                          </p>
-                          {(executionLoad.high > 0 ||
-                            executionLoad.over > 0) && (
-                            <p>
-                              {executionLoad.high > 0 &&
-                                `高优先级 ${executionLoad.high} 项`}
-                              {executionLoad.high > 0 &&
-                                executionLoad.over > 0 &&
-                                " · "}
-                              {executionLoad.over > 0 && "建议留出缓冲"}
-                            </p>
-                          )}
-                          <button
-                            className="button secondary"
-                            type="button"
-                            onClick={() => openAdaptive()}
-                          >
-                            自适应排程
-                          </button>
-                        </footer>
-                      )}
-                    </section>
-                    <section className="goal-peek">
-                      <div className="section-heading">
-                        <h2>持续向前</h2>
-                        <button
-                          className="icon-btn"
-                          aria-label="查看目标"
-                          onClick={() => setView("goals")}
-                        >
-                          <ArrowUpRight size={16} />
-                        </button>
-                      </div>
-                      {state.goals.slice(0, 2).map((goal) => {
-                        const tasks = state.tasks.filter(
-                          (t) => t.goalId === goal.id,
-                        );
-                        const done = tasks.filter(
-                          (t) => t.status === "done",
-                        ).length;
-                        return (
-                          <button
-                            className="mini-goal"
-                            key={goal.id}
-                            onClick={() => {
-                              setView("tasks");
-                              setGoalFilter(goal.id);
-                            }}
-                          >
-                            <span className={`goal-icon ${goal.color}`}>
-                              <Target size={17} />
-                            </span>
-                            <div>
-                              <strong>{goal.title}</strong>
-                              <span>
-                                {done} / {tasks.length} 个行动已完成
-                              </span>
-                            </div>
-                            <ChevronRight size={14} />
-                          </button>
-                        );
-                      })}
-                    </section>
-                  </aside>
-                </div>
-                <footer className="page-footer">
-                  <Leaf size={12} />
-                  用自己的节奏，做重要的事。
-                  <span>FLOWDAY · YOUR DAY, YOUR PACE</span>
-                </footer>
-              </>
+              <TodayView
+                state={state}
+                now={now}
+                today={today}
+                todayTasks={todayTasks}
+                pendingToday={pendingToday}
+                doneToday={doneToday}
+                topTask={topTask}
+                topGoal={topTask && goalOf(topTask)}
+                sessionTask={sessionTask}
+                sessionRunning={session?.running}
+                currentReservation={currentReservation}
+                executionLoad={executionLoad}
+                focusMinutes={wholeMinutes(recordedFocusSeconds)}
+                filter={filter}
+                setFilter={setFilter}
+                overdue={overdue}
+                saving={saving}
+                openNewTask={openNewTask}
+                startTask={startTask}
+                renderTask={(task) => renderTaskRow(task, true)}
+                onPlan={() => setView("plan")}
+                onReview={() => setView("review")}
+                onGoals={() => setView("goals")}
+                onGoalTasks={(id) => {
+                  setView("tasks");
+                  setGoalFilter(id);
+                }}
+                onCoach={(task) => {
+                  setCoachTask(task);
+                  setObstacle("large");
+                }}
+                onAdaptive={openAdaptive}
+                onQuickAdd={quickAdd}
+                onMoveOverdue={moveOverdue}
+              />
             )}
             {view === "tasks" && (
               <>
@@ -1278,7 +1022,7 @@ export function Workspace({ account }: { account?: Account }) {
                   </div>
                   {visibleTasks.map((task) => renderTaskRow(task))}
                   {!visibleTasks.length && (
-                    <Empty
+                    <WorkspaceEmpty
                       title="没有找到任务"
                       detail="试试其他关键词，或者添加一件新的小事。"
                     />
@@ -1374,12 +1118,24 @@ export function Workspace({ account }: { account?: Account }) {
                               {done} / {tasks.length}
                             </strong>
                           </div>
-                          <div className="capacity-track">
+                          <div className="capacity-track goal-ink-track">
                             <span
                               style={{
                                 width: `${tasks.length ? (done / tasks.length) * 100 : 0}%`,
                               }}
-                            />
+                            >
+                              {done > 0 && (
+                                <svg viewBox="0 0 20 20" aria-hidden="true">
+                                  <path
+                                    d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.6"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
+                              )}
+                            </span>
                           </div>
                           <small>
                             {goal.targetDate
@@ -1395,15 +1151,17 @@ export function Workspace({ account }: { account?: Account }) {
                           >
                             编辑目标
                           </button>
-                          <button
-                            className="text-button"
-                            aria-label={`AI 拆解目标 ${goal.title}`}
-                            onClick={() =>
-                              setAiRequest({ mode: "goal", goalId: goal.id })
-                            }
-                          >
-                            <Sparkles size={14} /> AI 拆解
-                          </button>
+                          {!tryMode && (
+                            <button
+                              className="text-button"
+                              aria-label={`AI 拆解目标 ${goal.title}`}
+                              onClick={() =>
+                                setAiRequest({ mode: "goal", goalId: goal.id })
+                              }
+                            >
+                              <Sparkles size={14} /> AI 拆解
+                            </button>
+                          )}
                         </div>
                       </article>
                     );
@@ -1435,7 +1193,7 @@ export function Workspace({ account }: { account?: Account }) {
                 <PageHeading title="数据洞察" />
                 <div className="metric-grid">
                   <Metric
-                    title="累计已完成"
+                    title="当前已完成任务"
                     value={
                       account
                         ? (totals?.completed ?? "—")
@@ -1447,15 +1205,15 @@ export function Workspace({ account }: { account?: Account }) {
                   <Metric
                     title="累计专注"
                     value={
-                      account
-                        ? (totals?.focusMinutes ?? "—")
-                        : Math.floor(
-                            state.events
-                              .filter((e) => e.type === "focus")
-                              .reduce((n, e) => n + (e.seconds ?? 0), 0) / 60,
-                          )
+                      totalFocusMinutes === undefined
+                        ? "—"
+                        : formatDuration(totalFocusMinutes)
                     }
-                    unit="分钟"
+                    valueTitle={
+                      totalFocusMinutes === undefined
+                        ? undefined
+                        : `${totalFocusMinutes} 分钟`
+                    }
                     icon={<Focus />}
                   />
                   <Metric
@@ -1472,7 +1230,11 @@ export function Workspace({ account }: { account?: Account }) {
                   account={account}
                   advanced={access?.advancedGrowth}
                   state={state}
-                  onCoach={() => setAiRequest({ mode: "profile" })}
+                  onCoach={
+                    tryMode
+                      ? undefined
+                      : () => setAiRequest({ mode: "profile" })
+                  }
                 />
                 <div className="soft-note">
                   <Leaf size={18} />
@@ -1514,6 +1276,9 @@ export function Workspace({ account }: { account?: Account }) {
                   update={update}
                   personalization={access?.personalization}
                 />
+                <section className="panel integration-panel">
+                  <ThemeControl />
+                </section>
                 <SettingsForm
                   state={state}
                   onSave={(settings) =>
@@ -1560,7 +1325,7 @@ export function Workspace({ account }: { account?: Account }) {
                 </button>
               </div>
             )}
-            {(view === "today" || view === "goals") && (
+            {!tryMode && (view === "today" || view === "goals") && (
               <div className="ai-entry" aria-label="AI 教练入口">
                 <span className="muted">
                   <Sparkles size={14} /> AI 执行教练
@@ -1615,7 +1380,7 @@ export function Workspace({ account }: { account?: Account }) {
           >
             <span className="pulse-dot" />
             <span>{sessionTask.title}</span>
-            <strong>{formatSeconds(elapsed)}</strong>
+            <strong>{formatTimer(elapsed)}</strong>
             <Focus size={18} />
           </button>
         )}
@@ -1724,7 +1489,7 @@ export function Workspace({ account }: { account?: Account }) {
                 }}
               />
             )}
-            {editor !== "new" && (
+            {editor !== "new" && !tryMode && (
               <details className="ai-rule-fallback">
                 <summary>AI 帮我推进这项任务（基于已保存的内容）</summary>
                 <AiCoachPanel
@@ -1935,7 +1700,7 @@ export function Workspace({ account }: { account?: Account }) {
             </div>
           </Modal>
         )}
-        {aiRequest && (
+        {aiRequest && !tryMode && (
           <Modal
             title="AI 执行教练"
             onClose={() => {
@@ -1958,15 +1723,19 @@ export function Workspace({ account }: { account?: Account }) {
               if (!saving) setCoachTask(null);
             }}
           >
-            <AiCoachPanel
-              state={state}
-              update={update}
-              account={account}
-              initialMode="help"
-              taskId={coachTask.id}
-            />
-            <details className="ai-rule-fallback">
-              <summary>使用原规则教练（不调用模型）</summary>
+            {!tryMode && (
+              <AiCoachPanel
+                state={state}
+                update={update}
+                account={account}
+                initialMode="help"
+                taskId={coachTask.id}
+              />
+            )}
+            <details className="ai-rule-fallback" open={tryMode || undefined}>
+              <summary>
+                {tryMode ? "规则教练" : "使用原规则教练（不调用模型）"}
+              </summary>
               <div className="coach-context">
                 <Sparkles size={19} />
                 <div>
@@ -2082,61 +1851,29 @@ export function Workspace({ account }: { account?: Account }) {
           </Modal>
         )}
         {focusOpen && sessionTask && session && (
-          <Modal
-            title="此刻，只做这一件事"
+          <FocusZen
+            key={sessionTask.id}
+            task={sessionTask}
+            elapsed={elapsed}
+            running={session.running}
+            saving={saving}
             onClose={() => {
               if (!saving) setFocusOpen(false);
             }}
-          >
-            <div className="focus-dialog">
-              <span className="focus-flower">✳</span>
-              <h2>{sessionTask.title}</h2>
-              <p>{sessionTask.notes || "不用做得完美，只需向前一点。"}</p>
-              <div className="timer">{formatSeconds(elapsed)}</div>
-              <span className="muted">
-                {session.running
-                  ? "正在专注 · 切换页面后仍会计时"
-                  : "已暂停 · 休息一下也很好"}
-              </span>
-              <div className="focus-controls">
-                <button
-                  className="button secondary"
-                  onClick={() =>
-                    commit((s) =>
-                      executionCommand(
-                        s,
-                        sessionTask.id,
-                        session.running ? "pause" : "resume",
-                      ),
-                    )
-                  }
-                >
-                  {session.running ? <Pause size={17} /> : <Play size={17} />}{" "}
-                  {session.running ? "暂停" : "继续"}
-                </button>
-                <button
-                  className="button primary"
-                  onClick={async () => {
-                    if (await toggleTask(sessionTask)) setFocusOpen(false);
-                  }}
-                >
-                  <Check size={17} />
-                  完成任务
-                </button>
-              </div>
-              <button className="text-button" onClick={stopFocus}>
-                结束本次专注，保留任务
-              </button>
-              <small>
-                有效专注表只累计运行时间，暂停期间计入经过时间。计时仍依赖手动暂停。
-              </small>
-              {elapsed > sessionTask.minutes * 60 && (
-                <p role="status">
-                  这一项已超过估时。结束专注后可在自适应排程里补留时间。
-                </p>
-              )}
-            </div>
-          </Modal>
+            onToggle={() =>
+              void commit((workspace) =>
+                executionCommand(
+                  workspace,
+                  sessionTask.id,
+                  session.running ? "pause" : "resume",
+                ),
+              )
+            }
+            onComplete={async () => {
+              if (await toggleTask(sessionTask)) setFocusOpen(false);
+            }}
+            onStop={stopFocus}
+          />
         )}
       </div>
     </>
@@ -2164,21 +1901,23 @@ function PageHeading({
 function Metric({
   title,
   value,
+  valueTitle,
   unit,
   icon,
 }: {
   title: string;
   value: number | string;
-  unit: string;
+  valueTitle?: string;
+  unit?: string;
   icon: ReactNode;
 }) {
   return (
     <section className="panel metric">
       <span className="goal-icon green">{icon}</span>
       <p>{title}</p>
-      <strong>
+      <strong title={valueTitle}>
         {value}
-        <small>{unit}</small>
+        {unit && <small>{unit}</small>}
       </strong>
     </section>
   );

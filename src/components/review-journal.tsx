@@ -7,6 +7,7 @@ import {
 } from "@/modules/cloud/client";
 import { HistoryList } from "./saas-controls";
 import type { GrowthComparison } from "@/modules/core/growth";
+import { formatDuration, wholeMinutes } from "@/modules/core/format";
 import { BookOpen, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   type AppState,
@@ -15,8 +16,14 @@ import {
 } from "@/modules/core/model";
 import { addDays, parseDay } from "@/modules/planning/calendar";
 import { DoodlePad } from "./doodle-pad";
+import { FootprintCard, type Footprint } from "./footprint-card";
 import "./review-journal.css";
 type Review = AppState["reviews"][number];
+const moods = [
+  { emoji: "☁", label: "有些吃力" },
+  { emoji: "⛅", label: "平稳的一天" },
+  { emoji: "☀", label: "状态不错" },
+];
 export function ReviewJournal({
   state,
   cloud = false,
@@ -50,6 +57,7 @@ export function ReviewJournal({
   const [error, setError] = useState("");
   const [padVersion, setPadVersion] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [footprint, setFootprint] = useState<Footprint | null>(null);
   const [dayStats, setDayStats] = useState<{
     date: string;
     completed: number;
@@ -210,15 +218,24 @@ export function ReviewJournal({
       );
     return ok;
   }
-  const completed = state.tasks.filter(
-    (t) =>
-      t.status === "done" &&
-      t.completedAt &&
-      localDate(new Date(t.completedAt)) === date,
-  ).length;
-  const focused = state.events
-    .filter((e) => e.type === "focus" && localDate(new Date(e.at)) === date)
-    .reduce((sum, e) => sum + (e.seconds ?? 0), 0);
+  const dayEvents = account
+    ? []
+    : state.events.filter((event) => localDate(new Date(event.at)) === date);
+  const stats = account
+    ? dayStats?.date === date
+      ? dayStats
+      : undefined
+    : {
+        completed: dayEvents.filter((event) => event.type === "complete")
+          .length,
+        focused: wholeMinutes(
+          dayEvents.reduce(
+            (sum, event) =>
+              sum + (event.type === "focus" ? (event.seconds ?? 0) : 0),
+            0,
+          ),
+        ),
+      };
   return (
     <>
       <section className="page-heading journal-heading">
@@ -342,11 +359,7 @@ export function ReviewJournal({
           <h2>{date === today ? "给今天一个温柔的回顾" : `${date} 的回顾`}</h2>
           <p className="muted">这一天的感受如何？</p>
           <div className="mood-picker">
-            {[
-              { emoji: "☁", label: "有些吃力" },
-              { emoji: "⛅", label: "平稳的一天" },
-              { emoji: "☀", label: "状态不错" },
-            ].map((item, i) => (
+            {moods.map((item, i) => (
               <button
                 key={item.label}
                 className={mood === i + 1 ? "chosen" : ""}
@@ -385,26 +398,36 @@ export function ReviewJournal({
             <BookOpen size={22} />
             <h2>这一天留下的足迹</h2>
             <p>
-              <strong>
-                {account
-                  ? dayStats?.date === date
-                    ? dayStats.completed
-                    : "—"
-                  : completed}
-              </strong>{" "}
-              个任务完成
+              完成记录 <strong>{stats?.completed ?? "—"}</strong> 次
             </p>
             <p>
-              <strong>
-                {account
-                  ? dayStats?.date === date
-                    ? dayStats.focused
-                    : "—"
-                  : Math.floor(focused / 60)}
-              </strong>{" "}
-              分钟已记录专注
+              已记录专注{" "}
+              <strong title={stats && `${stats.focused} 分钟`}>
+                {stats ? formatDuration(stats.focused) : "—"}
+              </strong>
             </p>
-            <small>按完成/执行记录日期统计，不是当前计划日期。</small>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={loading}
+              onClick={() =>
+                setFootprint({
+                  date,
+                  mood: moods[mood - 1].label,
+                  text,
+                  drawing,
+                  stats,
+                })
+              }
+            >
+              {date === today ? "生成今日足迹卡" : "生成足迹卡"}
+            </button>
+            {footprint && (
+              <FootprintCard
+                data={footprint}
+                onClose={() => setFootprint(null)}
+              />
+            )}
           </section>
           <section className="panel journal-history">
             <h2>

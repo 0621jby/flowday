@@ -177,6 +177,7 @@ function DesktopCalendar({
     duration: number;
     revision: number;
     offset: number;
+    element: Element;
   } | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const autoRef = useRef<HTMLElement>(null);
@@ -363,10 +364,14 @@ function DesktopCalendar({
       duration,
       revision: state.revision,
       offset,
+      element: e.currentTarget,
     };
+    e.currentTarget.setAttribute("data-dragging", "true");
     setMessage("");
   }
   function clearDrag() {
+    const element = dragRef.current?.element;
+    element?.removeAttribute("data-dragging");
     dragRef.current = null;
     setHover(null);
   }

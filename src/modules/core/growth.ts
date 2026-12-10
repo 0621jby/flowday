@@ -5,6 +5,7 @@ import {
   planningRatio,
 } from "../planning/availability";
 import { focusSeconds, growthDefaults, isPending } from "./execution";
+import { wholeMinutes } from "./format";
 import {
   localDate,
   taskKinds,
@@ -149,13 +150,13 @@ export function growthReport(
         const hour = clock(e.at).hour;
         return hour >= period.start && hour < period.end;
       }).length,
-      focusMinutes: Math.round(
+      focusMinutes: wholeMinutes(
         focused
           .filter((e) => {
             const hour = clock(e.at).hour;
             return hour >= period.start && hour < period.end;
           })
-          .reduce((sum, e) => sum + (e.seconds ?? 0), 0) / 60,
+          .reduce((sum, e) => sum + (e.seconds ?? 0), 0),
       ),
     }));
     return {
@@ -167,8 +168,8 @@ export function growthReport(
           (e) => e.date,
         ),
       ).size,
-      focusMinutes: Math.round(
-        focused.reduce((sum, e) => sum + (e.seconds ?? 0), 0) / 60,
+      focusMinutes: wholeMinutes(
+        focused.reduce((sum, e) => sum + (e.seconds ?? 0), 0),
       ),
       elapsedMinutes: Math.round(
         entries.reduce((sum, e) => sum + (e.elapsedSeconds ?? 0), 0) / 60,

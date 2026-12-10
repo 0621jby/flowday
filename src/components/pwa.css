@@ -2,7 +2,7 @@
 .pwa-network {
   color: var(--green-dark);
   background: var(--green-soft);
-  border-bottom: 1px solid #dce7dc;
+  border-bottom: 1px solid var(--border);
 }
 .pwa-update,
 .pwa-network,
@@ -40,16 +40,16 @@
 }
 .pwa-refresh:hover,
 .pwa-later:hover {
-  background: #dde9dc;
+  background: var(--green-soft);
 }
 .pwa-network {
   padding: 7px 16px;
   font-size: 12px;
 }
 .pwa-network[data-offline] {
-  background: #faf3e7;
-  color: #78552f;
-  border-color: #ecdfcc;
+  background: var(--warm-soft);
+  color: light-dark(#78552f, #e1b786);
+  border-color: var(--border);
 }
 .pwa-install {
   padding: 16px 20px;
@@ -91,7 +91,7 @@
   gap: 8px;
   margin: 0;
   padding-left: 1.6em;
-  color: #46594c;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
 }

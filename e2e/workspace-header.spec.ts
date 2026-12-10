@@ -8,7 +8,7 @@ test.use({
   timezoneId: "Asia/Shanghai",
 });
 
-test("mobile header opens settings and feedback, and today's focus follows the clock", async ({
+test("mobile header opens insights, settings and feedback, and today's focus follows the clock", async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date("2026-12-01T10:30:00+08:00"));
@@ -21,6 +21,15 @@ test("mobile header opens settings and feedback, and today's focus follows the c
   state.blocks = [
     { taskId: state.tasks[1].id, date: day, start: 600, end: 660 },
   ];
+  state.events = [
+    {
+      id: "focus-1",
+      taskId: state.tasks[0].id,
+      type: "focus",
+      at: "2026-12-01T01:00:00.000Z",
+      seconds: 8716 * 60 + 59,
+    },
+  ];
   await page.addInitScript((seed) => {
     if (!localStorage.getItem("flowday.workspace.v1"))
       localStorage.setItem("flowday.workspace.v1", JSON.stringify(seed));
@@ -29,6 +38,9 @@ test("mobile header opens settings and feedback, and today's focus follows the c
   const focus = page.locator(".focus-hero");
   await expect(focus.getByRole("heading")).toHaveText("当前时段的预约");
   await expect(focus).toContainText("10:00–11:00");
+  await expect(page.locator(".rhythm-stats [title='8716 分钟']")).toHaveText(
+    "145 小时 16 分钟",
+  );
   await page.clock.setFixedTime(new Date("2026-12-01T11:00:00+08:00"));
   await expect(focus.getByRole("heading")).toHaveText("高优先级待办");
 
@@ -50,12 +62,30 @@ test("mobile header opens settings and feedback, and today's focus follows the c
   await expect(
     nav.getByRole("button", { name: "设置", exact: true }),
   ).toHaveCount(0);
+  const account = page.getByRole("button", { name: "打开账户菜单" });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await account.tap();
+  await page.getByRole("button", { name: "数据洞察", exact: true }).tap();
+  await expect(
+    page.getByRole("heading", { name: "数据洞察", exact: true }),
+  ).toBeVisible();
+  await expect(account).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".metric [title='8716 分钟']")).toHaveText(
+    "145 小时 16 分钟",
+  );
+  await expect(page.locator(".growth-table [title='8716 分钟']")).toHaveText(
+    "145 小时 16 分钟",
+  );
+  await page.setViewportSize({ width: 390, height: 740 });
   await page.getByRole("button", { name: "打开账户菜单" }).tap();
   await page.getByRole("button", { name: "基础设置", exact: true }).tap();
   await expect(
     page.getByRole("heading", { name: "个人设置", exact: true }),
   ).toBeVisible();
   await nav.getByRole("button", { name: "每日复盘", exact: true }).tap();
+  await expect(page.locator(".journal-summary [title='8716 分钟']")).toHaveText(
+    "145 小时 16 分钟",
+  );
   await expect(
     page.getByRole("button", { name: "保存复盘", exact: true }),
   ).toBeInViewport();

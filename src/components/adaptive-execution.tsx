@@ -1,6 +1,7 @@
 "use client";
 import { TimeInput } from "./time-controls";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { formatDuration } from "@/modules/core/format";
 import {
   cloudData,
   type Account,
@@ -609,7 +610,7 @@ export function GrowthPanel({
   account?: Account;
   advanced?: boolean;
   state: AppState;
-  onCoach: () => void;
+  onCoach?: () => void;
 }) {
   const [days, setDays] = useState<1 | 7 | 30 | 90>(7);
   const today = localDate();
@@ -651,7 +652,7 @@ export function GrowthPanel({
         : [],
     };
   }, [account, cloudReport, state, days, end, today]);
-  const row = (label: string, a: number | string, b: number | string) => (
+  const row = (label: string, a: ReactNode, b: ReactNode) => (
     <tr key={label}>
       <th scope="row">{label}</th>
       <td>{a}</td>
@@ -687,9 +688,11 @@ export function GrowthPanel({
             {title}
           </button>
         ))}
-        <button type="button" className="text-button" onClick={onCoach}>
-          请 AI 解读趋势
-        </button>
+        {onCoach && (
+          <button type="button" className="text-button" onClick={onCoach}>
+            请 AI 解读趋势
+          </button>
+        )}
       </div>
       <label className="field">
         统计截至日期
@@ -733,7 +736,7 @@ export function GrowthPanel({
               </thead>
               <tbody>
                 {row(
-                  "完成次数",
+                  "完成记录次数",
                   report.current.completed,
                   report.previous.completed,
                 )}
@@ -743,9 +746,13 @@ export function GrowthPanel({
                   report.previous.activeDays,
                 )}
                 {row(
-                  "专注分钟",
-                  report.current.focusMinutes,
-                  report.previous.focusMinutes,
+                  "专注时长",
+                  <span title={`${report.current.focusMinutes} 分钟`}>
+                    {formatDuration(report.current.focusMinutes)}
+                  </span>,
+                  <span title={`${report.previous.focusMinutes} 分钟`}>
+                    {formatDuration(report.previous.focusMinutes)}
+                  </span>,
                 )}
                 {row(
                   "向后改期次数",
@@ -770,8 +777,11 @@ export function GrowthPanel({
             <ul>
               {report.current.periods.map((p) => (
                 <li key={p.label}>
-                  {p.label} · {p.completed} 次完成 · {p.focusMinutes}{" "}
-                  分钟专注（按结束时段归类）
+                  {p.label} · {p.completed} 次完成 ·{" "}
+                  <span title={`${p.focusMinutes} 分钟`}>
+                    {formatDuration(p.focusMinutes)}专注
+                  </span>
+                  （按结束时段归类）
                 </li>
               ))}
             </ul>
