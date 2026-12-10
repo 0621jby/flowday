@@ -1,5 +1,11 @@
 # FlowDay 私有部署与维护
 
+## 当前公网入口
+
+正式入口为 [flowday.jianghushinian.com](https://flowday.jianghushinian.com/)。公网以 HTTPS 接入 ECS 上的专用 Nginx，代理到本机 FlowDay 容器。Supabase 的 Site URL 使用同一来源，邮箱回调的允许路径为 `/auth/callback`。
+
+旧 IP 的 HTTPS 根路径返回 302 到正式入口。根域和 www 的 HTTP 入口返回 410，太阳系站点已退役。服务器上的 `/opt/flowday/nginx-ip.conf` 包含正式域名路由及旧入口处理，仓库内的同名文件用于早期 IP 部署。排查时先查看现行配置，避免用旧模板覆盖。域名与旧 IP 证书有各自的自动续签定时器，现有 ACME 目录沿用旧静态目录路径。
+
 阿里云运行 FlowDay 和保存备份。Supabase Free 运行 PostgreSQL 和 Auth。应用保留 V1.5 的 RLS 隔离、增量写入、请求回执、冲突检测、待保存变更导出及前台同步。主机只需运行应用容器及 HTTPS 反向代理，镜像由 GitHub Actions 构建。每次发布都用 Git 提交标记，并固定到镜像摘要。
 
 ## 1. 检查主机和网络
@@ -19,7 +25,7 @@
 
 首次部署使用 `sudo bash /opt/flowday/configure-runtime.sh --prepare-only` 暂存剩余设置。脚本会复用已验证的数据库连接和可读取私有镜像的 GitHub 凭证。确认备份可恢复、镜像中的 SQL 与已审查的文件逐一匹配后，管理员将镜像摘要写入 `ops/first-release-image`，再将 `runtime.pending` 发布为 `runtime.env`。镜像拉取配置单独保存于 `/etc/flowday/docker`，限制目录及配置文件的访问权限。Docker 未配置外部凭证存储时，JSON 文件仍包含可还原的 Base64 凭证。长期运行可使用适合无人值守服务器的外部凭证存储，并限定 GHCR 令牌为只读。 [Supabase TLS 配置](https://supabase.com/docs/guides/database/psql) · [Docker 凭证存储](https://docs.docker.com/reference/cli/docker/login/#credential-stores)
 
-个人 IP 验收可使用 [独立 HTTPS 代理](../deploy/aliyun/flowday-proxy.service) 和 [续签定时器](../deploy/aliyun/flowday-cert-renew.timer)。本实例的 80 端口由现有 Solar 服务提供，Certbot 只在它的静态目录写入 ACME 验证文件，FlowDay 代理独立监听 443。签发及续签演练通过后才启用代理，并从服务器外验证证书。IP 证书约六天到期，续签失败须及时处理。[Let’s Encrypt IP 证书](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)
+IP 验收部署可参考仓库中的 [独立 HTTPS 代理](../deploy/aliyun/flowday-proxy.service) 和 [IP 证书续签定时器](../deploy/aliyun/flowday-cert-renew.timer)。先执行续签演练，再从服务器外验证证书与跳转。生产域名和旧 IP 的实时状态以实例上的 Nginx 配置与 systemd 单元为准。
 
 ## 3. 版本发布和应用回滚
 

@@ -1,10 +1,6 @@
 import { stateSchema, type AppState } from "./model";
 export const STORAGE_KEY = "flowday.workspace.v1";
-export interface WorkspaceRepository {
-  load(): AppState | null;
-  save(state: AppState, expectedRevision: number): AppState;
-}
-export class LocalWorkspaceRepository implements WorkspaceRepository {
+export class LocalWorkspaceRepository {
   load() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;

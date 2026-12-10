@@ -467,6 +467,85 @@ test("desktop keeps the seven-column week and drag-to-schedule", async ({
   });
 });
 
+test.describe("desktop week viewport", () => {
+  test.use({ timezoneId: "Asia/Shanghai" });
+
+  test("opens around yesterday and today and pins the time rail while scrolling", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 980, height: 850 });
+    await prepare(page);
+    await page
+      .getByRole("button", { name: "计划日历", exact: true })
+      .first()
+      .click();
+    const viewport = page.locator(".calendar-scroll");
+    const measure = () =>
+      viewport.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const rectFor = (selector: string) =>
+          element.querySelector(selector)!.getBoundingClientRect();
+        return {
+          scroll: element.scrollLeft,
+          left: rect.left,
+          right: rect.left + element.clientWidth,
+          corner: rectFor(".time-corner").left,
+          axis: rectFor(".hour-axis").left,
+          axisRight: rectFor(".hour-axis").right,
+          yesterday: rectFor('[data-calendar-date="2026-11-25"]').left,
+          todayRight: rectFor('[aria-current="date"]').right,
+        };
+      });
+    const initial = await measure();
+    expect(initial.scroll).toBeGreaterThan(0);
+    expect(initial.yesterday).toBeCloseTo(initial.axisRight, 0);
+    expect(initial.todayRight).toBeLessThan(initial.right);
+
+    for (const offset of [0, 10000]) {
+      await viewport.evaluate(
+        (element, left) => (element.scrollLeft = left),
+        offset,
+      );
+      const scrolled = await measure();
+      expect(scrolled.axis).toBeCloseTo(scrolled.left, 0);
+      expect(scrolled.corner).toBeCloseTo(scrolled.left, 0);
+    }
+    await page.getByRole("button", { name: "今天", exact: true }).click();
+    expect((await measure()).scroll).toBe(initial.scroll);
+    await page.screenshot({
+      path: "test-results/flowday-desktop-week-anchor.png",
+    });
+  });
+
+  test("includes the previous Sunday as context on Monday", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 850 });
+    await page.clock.setFixedTime(new Date("2026-11-30T08:00:00+08:00"));
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "计划日历", exact: true })
+      .first()
+      .click();
+    const headers = page.locator(".day-header");
+    await expect(headers.first()).toHaveAttribute(
+      "data-calendar-date",
+      "2026-11-29",
+    );
+    await expect(headers.nth(1)).toHaveAttribute("aria-current", "date");
+    await expect(page.getByLabel("跳转日期")).toHaveValue("2026-11-30");
+    await expect(page.locator(".calendar-navigation strong")).toContainText(
+      "11 / 30 — 12 / 06",
+    );
+    await page.getByRole("button", { name: "下一段日期" }).click();
+    await expect(headers).toHaveCount(7);
+    await expect(headers.first()).toHaveAttribute(
+      "data-calendar-date",
+      "2026-12-07",
+    );
+  });
+});
+
 test("desktop task pool shares mobile filters and drag adds remaining time without moving the prior segment", async ({
   page,
 }) => {

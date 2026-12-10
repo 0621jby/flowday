@@ -15,6 +15,8 @@ import {
 } from "@/modules/planning/availability";
 import {
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -41,7 +43,6 @@ import {
   addDays,
   applyCalendarChange,
   calendarBlockElapsed,
-  dayLoad,
   fillDay,
   monthDays,
   parseDay,
@@ -128,6 +129,8 @@ function DesktopCalendar({
     if (slot && !picker.current?.open) picker.current?.showModal();
   }, [slot]);
   const [selected, setSelected] = useState(today);
+  const [weekAnchor, setWeekAnchor] = useState({ date: today });
+  const timelineRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<"day" | "week" | "month">("week");
   useEffect(() => {
     const saved = localStorage.getItem("flowday.calendar-view");
@@ -135,8 +138,13 @@ function DesktopCalendar({
       setMode(saved);
   }, []);
   function changeMode(next: typeof mode) {
+    if (next === "week" && next !== mode) setWeekAnchor({ date: selected });
     setMode(next);
     localStorage.setItem("flowday.calendar-view", next);
+  }
+  function jumpToDate(date: string) {
+    setSelected(date);
+    setWeekAnchor({ date });
   }
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => {
@@ -189,44 +197,86 @@ function DesktopCalendar({
       if (e.key === "Escape") {
         resizeRef.current = null;
         setResizing(null);
-        setHover(null);
-        dragRef.current = null;
+        clearDrag();
       }
     };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, []);
-  const visibleDays =
-    mode === "month"
-      ? monthDays(selected)
-      : mode === "day"
-        ? [selected]
-        : weekDays(selected);
-  const startHour = Math.min(
-    state.settings.dayStart,
-    ...visibleDays.map((day) =>
-      Math.floor(dayAvailability(state, day).start / 60),
-    ),
-    ...state.blocks
-      .filter((b) => visibleDays.includes(b.date))
-      .map((b) => Math.floor(b.start / 60)),
+  const weekStart = weekDays(selected)[0];
+  const visibleDays = useMemo(() => {
+    if (mode === "month") return monthDays(selected);
+    if (mode === "day") return [selected];
+    const week = weekDays(weekStart);
+    // On Monday, keep yesterday visible without changing the week controls.
+    return weekStart === today ? [addDays(today, -1), ...week] : week;
+  }, [mode, selected, today, weekStart]);
+  const firstDay = visibleDays[0];
+  useLayoutEffect(() => {
+    const viewport = timelineRef.current;
+    if (!viewport) return;
+    if (mode !== "week") {
+      viewport.scrollLeft = 0;
+      return;
+    }
+    const previousDay = addDays(weekAnchor.date, -1);
+    const leadDate = previousDay < firstDay ? firstDay : previousDay;
+    const lead = viewport.querySelector<HTMLElement>(
+      `[data-calendar-date="${leadDate}"]`,
+    );
+    const axis = viewport.querySelector<HTMLElement>(".hour-axis");
+    viewport.scrollLeft = lead && axis ? lead.offsetLeft - axis.offsetWidth : 0;
+  }, [firstDay, mode, weekAnchor]);
+
+  const blocksByDate = useMemo(() => {
+    const byDate = new Map<string, AppState["blocks"]>();
+    for (const block of state.blocks) {
+      const blocks = byDate.get(block.date);
+      if (blocks) blocks.push(block);
+      else byDate.set(block.date, [block]);
+    }
+    return byDate;
+  }, [state.blocks]);
+  const days = useMemo(
+    () =>
+      visibleDays.map((date) => {
+        const blocks = blocksByDate.get(date) ?? [];
+        return {
+          date,
+          blocks,
+          availability: dayAvailability(state, date),
+          load: blocks.reduce(
+            (minutes, block) => minutes + block.end - block.start,
+            0,
+          ),
+        };
+      }),
+    [blocksByDate, state, visibleDays],
   );
-  const endHour = Math.max(
-    20,
-    state.settings.dayEnd,
-    ...visibleDays.map((day) =>
-      Math.ceil(dayAvailability(state, day).end / 60),
-    ),
-    ...state.blocks
-      .filter((b) => visibleDays.includes(b.date))
-      .map((b) => Math.ceil(b.end / 60)),
-  );
+  const selectedDay = days.find(({ date }) => date === selected)!;
+  const bufferRatio = planningRatio(state);
+  let startHour = state.settings.dayStart;
+  let endHour = Math.max(20, state.settings.dayEnd);
+  if (mode !== "month") {
+    for (const { availability, blocks } of days) {
+      startHour = Math.min(startHour, Math.floor(availability.start / 60));
+      endHour = Math.max(endHour, Math.ceil(availability.end / 60));
+      for (const block of blocks) {
+        startHour = Math.min(startHour, Math.floor(block.start / 60));
+        endHour = Math.max(endHour, Math.ceil(block.end / 60));
+      }
+    }
+  }
   const hours = Array.from(
     { length: endHour - startHour },
     (_, i) => startHour + i,
   );
   const gridHeight = (endHour - startHour) * HOUR;
-  const taskById = (id: string) => state.tasks.find((t) => t.id === id);
+  const tasksById = useMemo(
+    () => new Map(state.tasks.map((task) => [task.id, task])),
+    [state.tasks],
+  );
+  const taskById = (id: string) => tasksById.get(id);
   const blockById = (id: string) => state.blocks.find((b) => b.taskId === id);
   const segment = (id?: string) => state.blocks.find((b) => blockKey(b) === id);
   const available = calendarTaskPool(state, clock);
@@ -448,7 +498,7 @@ function DesktopCalendar({
     mode === "month"
       ? `${parseDay(selected).getFullYear()} 年 ${parseDay(selected).getMonth() + 1} 月`
       : mode === "week"
-        ? `${visibleDays[0].slice(5).replace("-", " / ")} — ${visibleDays[6].slice(5).replace("-", " / ")}`
+        ? `${weekStart.slice(5).replace("-", " / ")} — ${addDays(weekStart, 6).slice(5).replace("-", " / ")}`
         : selected;
   return (
     <>
@@ -467,7 +517,7 @@ function DesktopCalendar({
             className="icon-btn"
             aria-label="上一段日期"
             onClick={() =>
-              setSelected(
+              jumpToDate(
                 mode === "month"
                   ? shiftMonth(selected, -1)
                   : addDays(selected, mode === "week" ? -7 : -1),
@@ -481,7 +531,7 @@ function DesktopCalendar({
             className="icon-btn"
             aria-label="下一段日期"
             onClick={() =>
-              setSelected(
+              jumpToDate(
                 mode === "month"
                   ? shiftMonth(selected, 1)
                   : addDays(selected, mode === "week" ? 7 : 1),
@@ -492,7 +542,7 @@ function DesktopCalendar({
           </button>
           <button
             className="button secondary"
-            onClick={() => setSelected(today)}
+            onClick={() => jumpToDate(today)}
           >
             今天
           </button>
@@ -504,7 +554,7 @@ function DesktopCalendar({
               if (e.target.value) {
                 try {
                   parseDay(e.target.value);
-                  setSelected(e.target.value);
+                  jumpToDate(e.target.value);
                 } catch {
                   setMessage("请选择有效日期");
                 }
@@ -612,13 +662,13 @@ function DesktopCalendar({
           <section className="panel day-budget">
             <h2>{selected.slice(5)} · 已预约 / 可用</h2>
             <strong>
-              {dayLoad(state, selected)}
-              <small> / {dayAvailability(state, selected).capacity} 分钟</small>
+              {selectedDay.load}
+              <small> / {selectedDay.availability.capacity} 分钟</small>
             </strong>
             <div className="capacity-track">
               <span
                 style={{
-                  width: `${Math.min(100, (dayLoad(state, selected) / Math.max(1, dayAvailability(state, selected).capacity)) * 100)}%`,
+                  width: `${Math.min(100, (selectedDay.load / Math.max(1, selectedDay.availability.capacity)) * 100)}%`,
                 }}
               />
             </div>
@@ -650,16 +700,13 @@ function DesktopCalendar({
                 ))}
               </div>
               <div className="month-grid">
-                {visibleDays.map((day) => {
+                {days.map(({ date: day, blocks, load, availability }) => {
+                  const booked = new Set(blocks.map((block) => block.taskId));
                   const tasks = state.tasks.filter(
                     (t) =>
-                      (t.date === day ||
-                        state.blocks.some(
-                          (b) => b.taskId === t.id && b.date === day,
-                        )) &&
+                      (t.date === day || booked.has(t.id)) &&
                       !t.execution?.abandonedAt,
                   );
-                  const load = dayLoad(state, day);
                   return (
                     <div
                       key={day}
@@ -695,24 +742,17 @@ function DesktopCalendar({
                               e,
                               task.id,
                               0,
-                              state.blocks.find(
-                                (b) => b.taskId === task.id && b.date === day,
-                              ),
+                              blocks.find((b) => b.taskId === task.id),
                             )
                           }
-                          onDragEnd={() => {
-                            dragRef.current = null;
-                            setHover(null);
-                          }}
+                          onDragEnd={clearDrag}
                           disabled={!isPending(task)}
                           onClick={() =>
                             selectTask(
                               task,
                               day,
                               undefined,
-                              state.blocks.find(
-                                (b) => b.taskId === task.id && b.date === day,
-                              ),
+                              blocks.find((b) => b.taskId === task.id),
                             )
                           }
                           title={task.title}
@@ -738,11 +778,11 @@ function DesktopCalendar({
                         </button>
                       )}
                       <div
-                        className={`month-load ${load > dayAvailability(state, day).capacity * planningRatio(state) ? "heavy" : ""}`}
+                        className={`month-load ${load > availability.capacity * bufferRatio ? "heavy" : ""}`}
                       >
                         <span
                           style={{
-                            width: `${Math.min(100, (load / Math.max(1, dayAvailability(state, day).capacity)) * 100)}%`,
+                            width: `${Math.min(100, (load / Math.max(1, availability.capacity)) * 100)}%`,
                           }}
                         />
                       </div>
@@ -755,19 +795,28 @@ function DesktopCalendar({
               </div>
             </>
           ) : (
-            <div className="calendar-scroll">
+            <div className="calendar-scroll" ref={timelineRef}>
               <div
                 className={`time-calendar ${mode === "day" ? "single-day" : ""}`}
                 style={{
                   gridTemplateColumns: `48px repeat(${visibleDays.length},minmax(${mode === "day" ? "180" : "96"}px,1fr))`,
+                  minWidth:
+                    mode === "week"
+                      ? Math.max(730, 48 + visibleDays.length * 96)
+                      : undefined,
                 }}
               >
                 <div className="time-corner">时间</div>
-                {visibleDays.map((day) => (
+                {days.map(({ date: day, availability, load }) => (
                   <button
                     key={`head-${day}`}
+                    data-calendar-date={day}
                     className={`day-header ${day === selected ? "selected" : ""}`}
-                    onClick={() => setSelected(day)}
+                    aria-pressed={day === selected}
+                    aria-current={day === today ? "date" : undefined}
+                    onClick={() =>
+                      day < weekStart ? jumpToDate(day) : setSelected(day)
+                    }
                   >
                     <span>
                       {parseDay(day).toLocaleDateString("zh-CN", {
@@ -779,15 +828,12 @@ function DesktopCalendar({
                     </strong>
                     <small
                       className={
-                        dayLoad(state, day) >
-                        dayAvailability(state, day).capacity *
-                          planningRatio(state)
+                        load > availability.capacity * bufferRatio
                           ? "heavy-text"
                           : ""
                       }
                     >
-                      {dayLoad(state, day)} /{" "}
-                      {dayAvailability(state, day).capacity} 分
+                      {load} / {availability.capacity} 分
                     </small>
                   </button>
                 ))}
@@ -805,7 +851,7 @@ function DesktopCalendar({
                     </span>
                   ))}
                 </div>
-                {visibleDays.map((day) => (
+                {days.map(({ date: day, availability, blocks }) => (
                   <div
                     key={day}
                     data-testid={`calendar-day-${day}`}
@@ -864,13 +910,12 @@ function DesktopCalendar({
                         />
                       )}
                     {hours.map((h) => {
-                      const window = dayAvailability(state, day);
                       const start = Math.max(
                         h * 60,
-                        window.start,
+                        availability.start,
                         day === today ? nextStart : 0,
                       );
-                      const end = Math.min((h + 1) * 60, window.end);
+                      const end = Math.min((h + 1) * 60, availability.end);
                       if (day < today || start >= end) return null;
                       return (
                         <button
@@ -917,99 +962,93 @@ function DesktopCalendar({
                           {b.title}
                         </div>
                       ))}
-                    {state.blocks
-                      .filter((b) => b.date === day)
-                      .map((block) => {
-                        const task = taskById(block.taskId);
-                        if (!task) return null;
-                        const end =
-                          resizing?.blockId === blockKey(block)
-                            ? resizing.end
-                            : block.end;
-                        const elapsedBlock = calendarBlockElapsed(
-                          block,
-                          today,
-                          minuteNow,
-                        );
-                        return (
-                          <div
-                            key={blockKey(block)}
-                            className={`calendar-event ${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
-                            style={{
-                              top: ((block.start - startHour * 60) / 60) * HOUR,
-                              height: Math.max(
-                                24,
-                                ((end - block.start) / 60) * HOUR,
+                    {blocks.map((block) => {
+                      const task = taskById(block.taskId);
+                      if (!task) return null;
+                      const end =
+                        resizing?.blockId === blockKey(block)
+                          ? resizing.end
+                          : block.end;
+                      const elapsedBlock = calendarBlockElapsed(
+                        block,
+                        today,
+                        minuteNow,
+                      );
+                      return (
+                        <div
+                          key={blockKey(block)}
+                          className={`calendar-event ${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
+                          style={{
+                            top: ((block.start - startHour * 60) / 60) * HOUR,
+                            height: Math.max(
+                              24,
+                              ((end - block.start) / 60) * HOUR,
+                            ),
+                          }}
+                          draggable={
+                            !block.locked &&
+                            !resizing &&
+                            state.session?.taskId !== task.id
+                          }
+                          onDragStart={(e) =>
+                            startDrag(
+                              e,
+                              task.id,
+                              Math.floor(
+                                ((e.clientY -
+                                  e.currentTarget.getBoundingClientRect().top) /
+                                  HOUR) *
+                                  60,
                               ),
-                            }}
-                            draggable={
-                              !block.locked &&
-                              !resizing &&
-                              state.session?.taskId !== task.id
+                              block,
+                            )
+                          }
+                          onDragEnd={clearDrag}
+                        >
+                          <button
+                            className="event-content"
+                            onClick={() =>
+                              selectTask(task, day, undefined, block)
                             }
-                            onDragStart={(e) =>
-                              startDrag(
-                                e,
-                                task.id,
-                                Math.floor(
-                                  ((e.clientY -
-                                    e.currentTarget.getBoundingClientRect()
-                                      .top) /
-                                    HOUR) *
-                                    60,
-                                ),
-                                block,
-                              )
-                            }
-                            onDragEnd={() => {
-                              dragRef.current = null;
-                              setHover(null);
-                            }}
+                            title={`${task.title} · ${clockTime(block.start)}–${clockTime(end)}${elapsedBlock ? " · 已过时段" : ""}`}
                           >
-                            <button
-                              className="event-content"
-                              onClick={() =>
-                                selectTask(task, day, undefined, block)
-                              }
-                              title={`${task.title} · ${clockTime(block.start)}–${clockTime(end)}${elapsedBlock ? " · 已过时段" : ""}`}
-                            >
-                              <span>
-                                {block.locked && <LockKeyhole size={11} />}
-                                <strong>{task.title}</strong>
-                              </span>
-                              <small>
-                                {clockTime(block.start)}–{clockTime(end)}
-                                {elapsedBlock && " · 已过"}
-                              </small>
-                            </button>
-                            {!block.locked &&
-                              state.session?.taskId !== task.id && (
-                                <button
-                                  className="resize-handle"
-                                  draggable={false}
-                                  aria-label={`调整「${task.title}」时长`}
-                                  onDragStart={(e) => e.preventDefault()}
-                                  onPointerDown={(e) => resizeStart(e, block)}
-                                  onPointerMove={resizeMove}
-                                  onPointerUp={resizeEnd}
-                                  onPointerCancel={() => {
-                                    resizeRef.current = null;
-                                    setResizing(null);
-                                  }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    // Pointer release synthesizes a click after resizing.
-                                    // Only keyboard activation should open the editor here.
-                                    if (e.detail === 0)
-                                      selectTask(task, day, undefined, block);
-                                  }}
-                                >
-                                  <span />
-                                </button>
-                              )}
-                          </div>
-                        );
-                      })}
+                            <span>
+                              {block.locked && <LockKeyhole size={11} />}
+                              <strong>{task.title}</strong>
+                            </span>
+                            <small>
+                              {clockTime(block.start)}–{clockTime(end)}
+                              {elapsedBlock && " · 已过"}
+                            </small>
+                          </button>
+                          {!block.locked &&
+                            state.session?.taskId !== task.id && (
+                              <button
+                                className="resize-handle"
+                                draggable={false}
+                                aria-label={`调整「${task.title}」时长`}
+                                onDragStart={(e) => e.preventDefault()}
+                                onPointerDown={(e) => resizeStart(e, block)}
+                                onPointerMove={resizeMove}
+                                onPointerUp={resizeEnd}
+                                onPointerCancel={() => {
+                                  resizeRef.current = null;
+                                  setResizing(null);
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  // Pointer release synthesizes a click after resizing.
+                                  // Only keyboard activation should open the editor here.
+                                  if (e.detail === 0)
+                                    selectTask(task, day, undefined, block);
+                                }}
+                              >
+                                <span />
+                              </button>
+                            )}
+                        </div>
+                      );
+                    })}
                     {hover?.date === day && (
                       <div
                         className="drop-preview"

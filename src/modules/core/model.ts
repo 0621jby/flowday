@@ -1,6 +1,6 @@
 import { z } from "zod";
 export const minutesPerDay = 24 * 60;
-export const strokeSchema = z.object({
+const strokeSchema = z.object({
   color: z.enum(["#467d5d", "#b78160", "#657da5", "#b89b40", "#454b45"]),
   size: z.union([z.literal(2), z.literal(5), z.literal(9)]),
   points: z
@@ -20,15 +20,15 @@ export const taskKinds = {
   admin: "事务",
   routine: "日常",
 } as const;
-export const taskKindSchema = z.enum(["study", "project", "admin", "routine"]);
-export const taskExecutionSchema = z.object({
+const taskKindSchema = z.enum(["study", "project", "admin", "routine"]);
+const taskExecutionSchema = z.object({
   kind: taskKindSchema.optional(),
   dueDate: z.string().optional(),
   dependencies: z.array(z.string().min(1).max(128)).max(20).optional(),
   abandonedAt: z.iso.datetime().optional(),
   parentId: z.string().min(1).max(128).optional(),
 });
-export const executionEntrySchema = z.object({
+const executionEntrySchema = z.object({
   id: z.string().min(1).max(128),
   taskId: z.string().min(1).max(128),
   title: z.string().max(200),
@@ -58,7 +58,7 @@ export const executionEntrySchema = z.object({
   to: z.string().optional(),
 });
 export type ExecutionEntry = z.infer<typeof executionEntrySchema>;
-export const availabilitySchema = z.object({
+const availabilitySchema = z.object({
   date: z.string(),
   start: z.number().int().min(0).max(1439),
   end: z.number().int().min(1).max(1440),

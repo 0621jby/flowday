@@ -2,20 +2,20 @@
 
 个人执行教练 · Personal Execution Coach
 
-当前已实现 **V1.1 SaaS 基础设施与 V1.2 AI 执行教练接入代码**。Supabase 邮箱认证、用户隔离、云端保存、安全迁移与并发保护保留；新增目标拆解、任务求助、计划调整和执行画像。默认使用明确标识的 Mock 演示，没有真实模型调用。现有 UI、任务、目标、日历、排程确认、专注、规则教练、历史复盘/涂鸦与手机布局保留。
+FlowDay V1.6 提供任务和目标管理、多时段排程、专注、复盘、成长报告和 AI 执行教练。正式服务使用 Supabase Auth 与数据库，支持跨设备同步。可在手机或电脑安装 PWA。
+
+[正式站点](https://flowday.jianghushinian.com/) · [项目交接](docs/FLOWDAY_HANDOFF.md) · [技术学习手册](docs/FLOWDAY_CODE_LEARNING_GUIDE.md)
 
 ## 启动
 
-V1.5 已加入增量保存、云端历史分页、DeepSeek 兼容适配、新手引导、账户数据控制与权益设置。本地启动无需额外配置，现有云端项目升级需应用 004 和 005。完整步骤见 [V1.5 上线配置](docs/18-v1.5-saas.md)。
-
-使用 Node.js 22+（本次环境 Node 24），安装并启动：
+建议使用与生产镜像一致的 Node.js 24。安装依赖后启动开发服务。
 
 ```bash
 npm ci
 npm run dev
 ```
 
-打开 http://127.0.0.1:3100。生产构建：`npm run build`；运行构建结果：`npm start`。
+打开 [本地 FlowDay](http://127.0.0.1:3100/)。用 `npm run build` 生成生产构建，再用 `npm start` 运行。
 
 未配置云端时，数据仍保存在当前浏览器，首次生成示例任务和目标；请定期导出。云端配置后，首页要求登录，新账户为空，可从个人设置预览并确认迁移本地数据。
 
@@ -31,14 +31,14 @@ npm run dev
 
 ## 接入 Supabase
 
-完整步骤、迁移限制和真实云端验收清单见 [V1.1 配置与交付](docs/15-v1.1-saas-setup.md)。
+本地演示无需连接 Supabase。为独立开发环境接入时，以当前的正式迁移和部署配置为准。 [云端部署和维护](docs/19-aliyun-deploy.md)
 
-1. 准备空白 Supabase 开发项目，在 SQL Editor 执行 [正式迁移文件](supabase/migrations/202611190001_workspace.sql)。不要执行旧的 `docs/sql` 设计草案，不直接修改生产库。
+1. 准备空白 Supabase 开发项目，按文件名顺序应用 [正式迁移](supabase/migrations/)。已上线项目由部署流程根据迁移登记执行待应用文件。
 2. 将 [.env.example](.env.example) 复制为 `.env.local`，填写项目 URL、Publishable key 和本站 APP_ORIGIN。无需 service_role 或数据库密码。
 3. 配置 Supabase Email/password 及邮箱确认，Site URL 为 `http://127.0.0.1:3100`，允许回调 `http://127.0.0.1:3100/auth/callback`，然后重新启动。
 4. 注册、验证邮箱、登录，进入个人设置迁移本地数据或直接创建自己的任务。
 
-云端请求失败会提示失败或冲突，不会自动转为本地保存。本地迁移不删除原始 localStorage；已有云端修改时拒绝直接覆盖。数据按账户隔离，保存成功后可在另一个设备登录读取；暂不提供实时推送。
+云端工作区区分本机暂存、待同步与云端已确认。新建任务可以在本机排队。日历连续修改会先在当前标签页呈现，并合并为一次后台保存。断网恢复后可重试，版本冲突可导出待确认变更。云端采用前台轮询和恢复联网时拉取。
 
 ## AI 教练体验与配置
 
@@ -72,8 +72,6 @@ npm run build
 npm run test:e2e
 ```
 
-已验证：85 项自动化测试与 11 项 Chrome 页面测试通过，生产构建通过。数据库测试用 PGlite 的真实 PostgreSQL 引擎，Supabase 身份上下文为模拟；API 测试使用提供方替身。浏览器测试在 3110 端口启动隔离的本地模式生产服务，默认使用本机 Chrome。
-
-尚待开发项目实连：真实注册邮件、会话到期刷新、跨设备云端读写及两个真实账户隔离。真实模型 Adapter 已实现，尚未提供 API 凭证或进行实连；未接入支付、外部日历或后台提醒。完整跨时区/DST、实时同步、离线编辑、增量写入与自动备份恢复演练仍属后续工作。
+数据库测试使用 PGlite 与模拟的 Supabase 身份上下文，接口测试使用服务替身。浏览器测试在 3110 端口启动隔离的生产构建，使用 Chrome 和 Mock 模型。最新结果和公网验证范围见 [重构与验收报告](docs/FLOWDAY_REFACTOR_REPORT.md)。
 
 [文档索引](docs/README.md) · [V1.2 AI 教练](docs/16-v1.2-ai-coach.md) · [V1.1 接入与交付](docs/15-v1.1-saas-setup.md) · [原本地 MVP 交接](docs/12-mvp-handoff.md)

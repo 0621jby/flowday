@@ -149,14 +149,11 @@
   overflow: auto;
   max-height: 680px;
   overscroll-behavior: contain;
+  isolation: isolate;
 }
 .time-calendar {
   display: grid;
-  min-width: 730px;
   position: relative;
-}
-.time-calendar.single-day {
-  min-width: 0;
 }
 .time-corner,
 .day-header {
@@ -168,6 +165,8 @@
   height: 90px;
 }
 .time-corner {
+  left: 0;
+  z-index: 9;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -211,7 +210,9 @@
   color: #b37e43;
 }
 .hour-axis {
-  position: relative;
+  position: sticky;
+  left: 0;
+  z-index: 7;
   background: #fdfefa;
 }
 .hour-axis > span {
@@ -647,9 +648,6 @@
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
-  .calendar-scroll {
-    max-height: 560px;
-  }
   .calendar-toolbar {
     gap: 14px;
   }
@@ -712,9 +710,6 @@
   .calendar-error {
     font-size: 11px;
     top: 4px;
-  }
-  .calendar-scroll {
-    max-height: 520px;
   }
   .month-cell {
     min-height: 86px;
@@ -828,15 +823,6 @@
   }
   .calendar-editor {
     scroll-margin-bottom: calc(80px + env(safe-area-inset-bottom));
-  }
-  .hour-axis,
-  .time-corner {
-    position: sticky;
-    left: 0;
-    z-index: 4;
-  }
-  .time-corner {
-    z-index: 9;
   }
 }
 

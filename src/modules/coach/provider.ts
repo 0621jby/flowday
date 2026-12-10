@@ -7,9 +7,9 @@ import { adviceSchema, type CoachAdvice, type CoachInput } from "./schema";
 import { guideGroups } from "./guidance";
 import type { buildCoachContext } from "./context";
 export const PROMPT_VERSION = "flowday-coach-v1.5.2";
-export type CoachContext = ReturnType<typeof buildCoachContext>;
-export type ModelResult = ModelUsage & { advice: CoachAdvice };
-export interface CoachProvider {
+type CoachContext = ReturnType<typeof buildCoachContext>;
+type ModelResult = ModelUsage & { advice: CoachAdvice };
+interface CoachProvider {
   name: string;
   model: string;
   generate(input: CoachInput, context: CoachContext): Promise<ModelResult>;

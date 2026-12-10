@@ -1,5 +1,4 @@
-import { blockKey } from "../core/model";
-import { stateSchema, type AppState } from "../core/model";
+import { blockKey, stateSchema, type AppState } from "../core/model";
 import { validateExecutionData } from "../core/execution-validation";
 
 function day(value: string, optional = false) {
@@ -98,17 +97,4 @@ export function canonicalWorkspace(input: AppState) {
   s.reviews = s.reviews.map((r) => ({ ...r, drawing: r.drawing ?? [] }));
   s.events = s.events.map((e) => ({ ...e, at: new Date(e.at).toISOString() }));
   return JSON.stringify(s);
-}
-export function emptyWorkspace() {
-  return stateSchema.parse({
-    schemaVersion: 1,
-    revision: 0,
-    tasks: [],
-    goals: [],
-    blocks: [],
-    reviews: [],
-    events: [],
-    settings: { name: "朋友", dayStart: 9, dayEnd: 18, capacity: 240 },
-    session: null,
-  });
 }
