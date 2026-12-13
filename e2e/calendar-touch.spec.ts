@@ -106,7 +106,7 @@ test.describe("mobile calendar", () => {
       page.locator(".mobile-segment").filter({ hasText: title }),
     ).toContainText("09:00–10:00");
     await page.locator(".mobile-segment").filter({ hasText: title }).tap();
-    await first.getByRole("button", { name: "删除此时间段" }).tap();
+    await first.getByRole("button", { name: "取消时段，保留任务" }).tap();
     await expect(
       page.locator(".mobile-segment").filter({ hasText: title }),
     ).toHaveCount(0);
@@ -114,6 +114,55 @@ test.describe("mobile calendar", () => {
     await expect(
       page.locator(".mobile-segment").filter({ hasText: title }),
     ).toContainText("15:00–16:00");
+  });
+
+  test("canceling today's time slot keeps an overdue task in My Day", async ({
+    page,
+  }) => {
+    await prepare(page, (state) => {
+      state.tasks[0].date = "2026-11-24";
+      state.blocks = [
+        {
+          id: "today-slot",
+          taskId: state.tasks[0].id,
+          date: "2026-11-26",
+          start: 540,
+          end: 600,
+          locked: false,
+        },
+        {
+          id: "tomorrow-slot",
+          taskId: state.tasks[0].id,
+          date: "2026-11-27",
+          start: 900,
+          end: 960,
+          locked: false,
+        },
+      ];
+    });
+    const nav = page.getByRole("navigation", { name: "移动导航" });
+    await nav.getByRole("button", { name: "计划日历" }).tap();
+    const segment = page.getByRole("button", {
+      name: `${title}，09:00–10:00`,
+    });
+    await segment.tap();
+    await page
+      .getByRole("dialog", { name: "安排时间" })
+      .getByRole("button", { name: "取消时段，保留任务" })
+      .tap();
+    await expect(segment).toHaveCount(0);
+    await expect(
+      page.getByRole("complementary", { name: "待安排任务" }).getByText(title),
+    ).toBeVisible();
+    await day(page, "2026-11-27").tap();
+    await expect(
+      page.getByRole("button", { name: `${title}，15:00–16:00` }),
+    ).toBeVisible();
+
+    await nav.getByRole("button", { name: "我的一天" }).tap();
+    await expect(
+      page.locator(".task-panel").getByText(title, { exact: true }),
+    ).toBeVisible();
   });
 
   test("conflict preserves the chosen task and values, then saves a valid 19:00 slot", async ({

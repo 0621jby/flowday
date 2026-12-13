@@ -2,6 +2,7 @@
 import { TimeInput } from "./time-controls";
 import "./calendar.css";
 import { MobileCalendar } from "./mobile-calendar";
+import { CalendarCompleted } from "./calendar-completed";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { CalendarTaskPool } from "./calendar-task-pool";
 import { isPending } from "@/modules/core/execution";
@@ -64,8 +65,8 @@ export type CalendarProps = {
   update: (fn: (s: AppState) => AppState) => Promise<boolean>;
   onAdd: (date: string) => void;
   onEditTask: (task: Task) => void;
-  onDeleteTask: (task: Task) => void;
   onSettings: () => void;
+  onAdaptive: () => void;
   notify: (text: string) => void;
 };
 type Draft = {
@@ -109,8 +110,8 @@ function DesktopCalendar({
   update,
   onAdd,
   onEditTask,
-  onDeleteTask,
   onSettings,
+  onAdaptive,
   notify,
 }: CalendarProps) {
   const clock = new Date();
@@ -311,6 +312,7 @@ function DesktopCalendar({
         setMessage("");
         setDraft(null);
         setAuto(null);
+        if (change.type === "unschedule") notify("已取消时段，任务已保留");
         return true;
       }
       setMessage("尚未保存这段安排，请查看同步状态后重试。");
@@ -530,7 +532,15 @@ function DesktopCalendar({
           新建任务
         </button>
       </section>
+      <CalendarCompleted
+        tasks={state.tasks}
+        date={selected}
+        onOpen={onEditTask}
+      />
       <div className="calendar-toolbar">
+        <button className="button secondary" onClick={onAdaptive}>
+          自适应排程
+        </button>
         <div className="calendar-navigation">
           <button
             className="icon-btn"
@@ -1004,7 +1014,7 @@ function DesktopCalendar({
                       return (
                         <div
                           key={blockKey(block)}
-                          className={`calendar-event ${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
+                          className={`calendar-event ${end - block.start <= 30 ? "event-compact " : ""}${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
                           style={{
                             top: ((block.start - startHour * 60) / 60) * HOUR,
                             height: Math.max(
@@ -1241,16 +1251,6 @@ function DesktopCalendar({
               >
                 编辑任务详情
               </button>
-              <button
-                className="text-button delete-text"
-                type="button"
-                onClick={() => {
-                  const task = taskById(draft.taskId);
-                  if (task) onDeleteTask(task);
-                }}
-              >
-                删除任务
-              </button>
               <button className="button primary" type="submit">
                 保存时间安排
               </button>
@@ -1297,20 +1297,22 @@ function DesktopCalendar({
                     {segment(draft.blockId)?.locked ? "解锁" : "锁定"}
                   </button>
                   <button
-                    className="text-button"
+                    className="button secondary"
                     type="button"
+                    disabled={segment(draft.blockId)?.locked}
                     onClick={() =>
                       perform(
                         {
                           type: "unschedule",
                           taskId: draft.taskId,
                           blockId: draft.blockId,
+                          keepToday: true,
                         },
                         draft.revision,
                       )
                     }
                   >
-                    移出时间轴，保留任务
+                    取消时段，保留任务
                   </button>
                 </>
               )}

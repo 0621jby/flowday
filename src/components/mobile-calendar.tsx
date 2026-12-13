@@ -33,6 +33,7 @@ import {
 } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { TimeInput } from "./time-controls";
+import { CalendarCompleted, completedOn } from "./calendar-completed";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { withOccurrences } from "@/modules/core/recurrence";
 import { CalendarTaskPool } from "./calendar-task-pool";
@@ -65,6 +66,7 @@ export function MobileCalendar({
   onAdd,
   onEditTask,
   onSettings,
+  onAdaptive,
   notify,
 }: CalendarProps) {
   const now = new Date();
@@ -322,7 +324,9 @@ export function MobileCalendar({
           ? null
           : { before: state, revision: state.revision + 1 },
       );
-      setDate(draft.date);
+      if (change.type === "schedule" || change.type === "append")
+        setDate(change.date);
+      if (change.type === "unschedule") notify("已取消时段，任务已保留");
       setDraft(null);
       if (
         draft.adding &&
@@ -422,7 +426,9 @@ export function MobileCalendar({
           projectedTasks
             .filter(
               (task) =>
-                task.date === day &&
+                (task.status === "done"
+                  ? completedOn(task, day)
+                  : task.date === day) &&
                 !task.execution?.abandonedAt &&
                 !task.execution?.recurrence,
             )
@@ -481,6 +487,7 @@ export function MobileCalendar({
           撤销上次安排
         </button>
       )}
+      <CalendarCompleted tasks={state.tasks} date={date} onOpen={onEditTask} />
       <div className="mobile-arrange-grid">
         <section className="mobile-arrange-time" aria-label="当天可用时间">
           <div className="mobile-availability">
@@ -600,7 +607,7 @@ export function MobileCalendar({
                 return (
                   <button
                     type="button"
-                    className={`mobile-segment ${task.priority}${elapsed ? " is-elapsed" : ""}`}
+                    className={`mobile-segment ${block.end - block.start <= 30 ? "event-compact " : ""}${task.priority}${elapsed ? " is-elapsed" : ""}`}
                     key={blockKey(block)}
                     style={{
                       top: pos(block.start),
@@ -683,6 +690,9 @@ export function MobileCalendar({
         </aside>
       </div>
       <div className="mobile-day-footer">
+        <button className="text-button" onClick={onAdaptive}>
+          自适应排程
+        </button>
         <span>
           已预约 {dayLoad(state, date)} / {availability.capacity} 分钟
         </span>
@@ -901,7 +911,7 @@ export function MobileCalendar({
               )}
               {editedBlock && !editedBlock.locked && (
                 <button
-                  className="text-button delete-text"
+                  className="button secondary"
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -909,10 +919,11 @@ export function MobileCalendar({
                       type: "unschedule",
                       taskId: draft.taskId,
                       blockId: draft.blockId,
+                      keepToday: true,
                     })
                   }
                 >
-                  删除此时间段
+                  取消时段，保留任务
                 </button>
               )}
               {editedBlock && editedTask && (

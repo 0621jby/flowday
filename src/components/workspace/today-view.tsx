@@ -326,16 +326,6 @@ export function TodayView({
                 ? "你的待办超过了可用时间。挑出真正重要的事，其他的可以晚一点。"
                 : "如果一项任务让你迟迟无法开始，不妨把它变成一个 10 分钟就能做的小行动。"}
             </p>
-            <button
-              className="coach-action"
-              onClick={() => {
-                if (topTask) {
-                  onCoach(topTask);
-                } else openNewTask();
-              }}
-            >
-              帮我迈出第一步 <ArrowRight size={16} />
-            </button>
             {pendingToday.length > 0 && (
               <footer className="coach-plan-tools">
                 <p>
@@ -359,6 +349,16 @@ export function TodayView({
                 </button>
               </footer>
             )}
+            <button
+              className="coach-action"
+              onClick={() => {
+                if (topTask) {
+                  onCoach(topTask);
+                } else openNewTask();
+              }}
+            >
+              帮我迈出第一步 <ArrowRight size={16} />
+            </button>
           </section>
           <section className="goal-peek">
             <div className="section-heading">

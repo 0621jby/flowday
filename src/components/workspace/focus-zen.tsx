@@ -139,7 +139,7 @@ export function FocusZen({
         </div>
         <button
           type="button"
-          className="text-button"
+          className="button secondary"
           disabled={saving}
           onClick={onStop}
         >

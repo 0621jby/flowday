@@ -17,6 +17,7 @@ export function TaskForm({
   template,
   initialGoalId,
   seriesDate,
+  defaultDaily = false,
   onSave,
   onDelete,
 }: {
@@ -27,6 +28,7 @@ export function TaskForm({
   template?: Task;
   initialGoalId?: string;
   seriesDate?: string;
+  defaultDaily?: boolean;
   onSave: (t: Task, scope: "future" | "all") => void;
   onDelete?: () => void;
 }) {
@@ -48,7 +50,7 @@ export function TaskForm({
   );
   const rule = task?.execution?.recurrence;
   const [frequency, setFrequency] = useState<"once" | RepeatRule["frequency"]>(
-    rule?.frequency ?? "once",
+    rule?.frequency ?? (defaultDaily ? "daily" : "once"),
   );
   const [interval, setInterval] = useState(rule?.interval ?? 1);
   const [weekdays, setWeekdays] = useState(rule?.weekdays ?? [1, 2, 3, 4, 5]);

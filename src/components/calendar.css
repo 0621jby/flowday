@@ -312,6 +312,38 @@
   white-space: nowrap;
   color: var(--muted);
 }
+.calendar-event.event-compact .event-content {
+  padding: 1px 4px 4px;
+  gap: 0;
+  line-height: 12px;
+}
+.event-compact .event-content strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 12px;
+  min-width: 0;
+}
+.event-compact .resize-handle {
+  height: 5px;
+}
+.calendar-completed {
+  margin-block: 10px;
+  padding: 10px 14px;
+}
+.calendar-completed ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.calendar-completed button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.mobile-segment.event-compact {
+  gap: 0 4px;
+  line-height: 13px;
+}
 .resize-handle {
   position: absolute;
   bottom: 0;
@@ -765,10 +797,10 @@
   border: 1px dashed #9aa990;
   background: repeating-linear-gradient(
     135deg,
-    #e5eade,
-    #e5eade 4px,
-    #f3f5ef 4px,
-    #f3f5ef 8px
+    light-dark(#e5eade, #24362c),
+    light-dark(#e5eade, #24362c) 4px,
+    light-dark(#f3f5ef, #2e4538) 4px,
+    light-dark(#f3f5ef, #2e4538) 8px
   );
 }
 

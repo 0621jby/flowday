@@ -28,7 +28,7 @@ export function GoalsView({
   onCreate: () => void;
   onOpen: (goal: Goal) => void;
   onEdit: (goal: Goal) => void;
-  onAdd: (goal: Goal) => void;
+  onAdd: (goal: Goal, daily?: boolean) => void;
   onCoach?: (goal: Goal) => void;
 }) {
   const localProgress = useMemo(
@@ -154,6 +154,13 @@ export function GoalsView({
                 onClick={() => onAdd(goal)}
               >
                 <Plus size={14} /> 添加行动
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => onAdd(goal, true)}
+              >
+                添加每日行动
               </button>
               {onCoach && (
                 <button

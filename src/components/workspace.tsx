@@ -206,6 +206,7 @@ export function Workspace({
   const [query, setQuery] = useState("");
   const [fixedEventOpen, setFixedEventOpen] = useState(false);
   const [seriesEditDate, setSeriesEditDate] = useState<string>();
+  const [newDaily, setNewDaily] = useState(false);
   const [editor, setEditor] = useState<Task | "new" | null>(null);
   const [newTask, setNewTask] = useState<{
     date: string;
@@ -296,7 +297,13 @@ export function Workspace({
     const timer = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-  function openNewTask(date = localDate(), goalId?: string, template?: Task) {
+  function openNewTask(
+    date = localDate(),
+    goalId?: string,
+    template?: Task,
+    daily = false,
+  ) {
+    setNewDaily(daily);
     setSeriesEditDate(undefined);
     setNewTask({ date, goalId, template });
     setEditor("new");
@@ -529,6 +536,8 @@ export function Workspace({
     setAdaptiveOpen(true);
   }
   function navigate(next: View) {
+    if (next === "tasks") setFilter("todo");
+    if (next === "today") setFilter("all");
     setView(next);
     setAccountMenu(false);
     setGoalFilter(null);
@@ -1116,7 +1125,7 @@ export function Workspace({
                 </section>
               </>
             )}
-            {account && view === "tasks" && (
+            {account && view === "tasks" && filter !== "todo" && (
               <section className="panel cloud-panel">
                 <h2>已完成任务历史</h2>
                 <HistoryList<Task>
@@ -1159,8 +1168,8 @@ export function Workspace({
                   setSeriesEditDate(undefined);
                   setEditor(task);
                 }}
-                onDeleteTask={setDeleteTask}
                 onSettings={() => navigate("settings")}
+                onAdaptive={() => openAdaptive()}
                 notify={notify}
               />
             )}
@@ -1177,7 +1186,9 @@ export function Workspace({
                   setQuery("");
                 }}
                 onEdit={setEditingGoal}
-                onAdd={(goal) => openNewTask(today, goal.id)}
+                onAdd={(goal, daily) =>
+                  openNewTask(today, goal.id, undefined, daily)
+                }
                 onCoach={
                   tryMode
                     ? undefined
@@ -1315,23 +1326,6 @@ export function Workspace({
                   </div>
                 </section>
               </>
-            )}
-            {view === "plan" && (
-              <div className="soft-note execution-load">
-                <Clock3 size={17} />
-                <span>
-                  今日可用 {executionLoad.available} 分钟 · 待执行{" "}
-                  {Math.round(plannedMinutes)} 分钟 · 高优先级{" "}
-                  {executionLoad.high} 项
-                  {executionLoad.over > 0 && " · 建议留出缓冲"}
-                </span>
-                <button
-                  className="button secondary"
-                  onClick={() => openAdaptive()}
-                >
-                  自适应排程
-                </button>
-              </div>
             )}
             {!tryMode && (view === "today" || view === "goals") && (
               <div className="ai-entry" aria-label="AI 教练入口">
@@ -1483,6 +1477,7 @@ export function Workspace({
                   : undefined
               }
               template={editor === "new" ? newTask.template : undefined}
+              defaultDaily={editor === "new" && newDaily}
               seriesDate={
                 editor !== "new" && editor.execution?.recurrence
                   ? seriesEditDate
@@ -1562,6 +1557,20 @@ export function Workspace({
                   : undefined
               }
             />
+            {editor !== "new" &&
+              editor.status === "done" &&
+              !editor.execution?.occurrence &&
+              activeGoals.some((goal) => goal.id === editor.goalId) && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() =>
+                    openNewTask(today, editor.goalId ?? undefined, editor, true)
+                  }
+                >
+                  从今天起设为每日行动
+                </button>
+              )}
             {editor !== "new" && editor.status === "done" && (
               <button
                 type="button"

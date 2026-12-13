@@ -160,6 +160,10 @@ test("goals and calendar reservations save, resize and undo through the async pe
   });
   await page.getByLabel("跳转日期").fill(tomorrow);
   await page
+    .getByRole("region", { name: "待安排任务" })
+    .getByRole("button", { name: "全部", exact: true })
+    .click();
+  await page
     .getByRole("button", { name: /梳理个人项目的核心功能/ })
     .last()
     .click();

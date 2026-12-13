@@ -17,7 +17,7 @@ export type CalendarChange = { blockId?: string } & (
       end: number;
     }
   | { type: "date"; taskId: string; date: string }
-  | { type: "unschedule"; taskId: string }
+  | { type: "unschedule"; taskId: string; keepToday?: boolean }
   | { type: "lock"; taskId: string; locked: boolean }
 );
 export function parseDay(day: string) {
@@ -158,11 +158,23 @@ export function applyCalendarChange(
     };
   }
   if (previous?.locked) throw new Error("这个时间块已锁定，请先解锁");
-  if (change.type === "unschedule")
+  if (change.type === "unschedule") {
+    const keepOnToday =
+      change.keepToday &&
+      previous?.date === today &&
+      (!task.date || task.date < today) &&
+      !task.execution?.occurrence &&
+      !segments.some((block) => keep(block) && block.date === today);
     return {
       ...state,
+      tasks: keepOnToday
+        ? state.tasks.map((item) =>
+            item.id === task.id ? { ...item, date: today } : item,
+          )
+        : state.tasks,
       blocks: state.blocks.filter(keep),
     };
+  }
   parseDay(change.date);
   if (change.date < localDate(now)) throw new Error("请选择今天或未来的日期");
   if (task.execution?.dueDate && change.date > task.execution.dueDate)

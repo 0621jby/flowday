@@ -5,7 +5,9 @@ import { LocalWorkspaceRepository } from "@/modules/core/repository";
 import "./cloud.css";
 
 export function AuthForm({ configured }: { configured: boolean }) {
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup" | "forgot" | "reset">(
+    "login",
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -14,7 +16,9 @@ export function AuthForm({ configured }: { configured: boolean }) {
     try {
       setHasLocalData(!!new LocalWorkspaceRepository().loadUserData());
     } catch {}
-    if (new URLSearchParams(location.search).has("verification"))
+    const query = new URLSearchParams(location.search);
+    if (query.get("reset") === "1") setMode("reset");
+    if (query.has("verification"))
       setMessage(
         "验证链接未能完成登录，请在收到邮件的同一浏览器打开，或尝试使用密码登录。",
       );
@@ -25,7 +29,16 @@ export function AuthForm({ configured }: { configured: boolean }) {
         <div className="auth-brand">
           <Leaf /> FlowDay.
         </div>
-        <h1>{mode === "login" ? "登录 FlowDay" : "注册 FlowDay"}</h1>
+        <h1>
+          {
+            {
+              login: "登录 FlowDay",
+              signup: "注册 FlowDay",
+              forgot: "找回密码",
+              reset: "设置新密码",
+            }[mode]
+          }
+        </h1>
         {!configured ? (
           <>
             <p role="status">
@@ -37,38 +50,40 @@ export function AuthForm({ configured }: { configured: boolean }) {
           </>
         ) : (
           <>
-            <div className="auth-tabs">
-              <button
-                type="button"
-                aria-pressed={mode === "login"}
-                className={
-                  mode === "login" ? "button primary" : "button secondary"
-                }
-                disabled={busy}
-                onClick={() => {
-                  setMode("login");
-                  setShowPassword(false);
-                  setMessage("");
-                }}
-              >
-                登录
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === "signup"}
-                className={
-                  mode === "signup" ? "button primary" : "button secondary"
-                }
-                disabled={busy}
-                onClick={() => {
-                  setMode("signup");
-                  setShowPassword(false);
-                  setMessage("");
-                }}
-              >
-                注册
-              </button>
-            </div>
+            {mode !== "reset" && (
+              <div className="auth-tabs">
+                <button
+                  type="button"
+                  aria-pressed={mode === "login"}
+                  className={
+                    mode === "login" ? "button primary" : "button secondary"
+                  }
+                  disabled={busy}
+                  onClick={() => {
+                    setMode("login");
+                    setShowPassword(false);
+                    setMessage("");
+                  }}
+                >
+                  登录
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mode === "signup"}
+                  className={
+                    mode === "signup" ? "button primary" : "button secondary"
+                  }
+                  disabled={busy}
+                  onClick={() => {
+                    setMode("signup");
+                    setShowPassword(false);
+                    setMessage("");
+                  }}
+                >
+                  注册
+                </button>
+              </div>
+            )}
             <form
               data-pwa-watch-form
               data-pwa-update-blocked={busy ? "" : undefined}
@@ -106,54 +121,74 @@ export function AuthForm({ configured }: { configured: boolean }) {
                 }
               }}
             >
-              <label>
-                邮箱
-                <input
-                  name="email"
-                  type="email"
-                  placeholder="name@example.com"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                  disabled={busy}
-                />
-              </label>
-              <div className="auth-password-field">
-                <label htmlFor="auth-password">密码</label>
-                <div className="auth-password">
+              {mode !== "reset" && (
+                <label>
+                  邮箱
                   <input
-                    key={mode}
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder={mode === "login" ? "输入密码" : "设置账户密码"}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    minLength={mode === "signup" ? 12 : 1}
-                    maxLength={128}
+                    name="email"
+                    type="email"
+                    placeholder="name@example.com"
+                    autoComplete="email"
                     required
+                    maxLength={254}
                     disabled={busy}
                   />
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                    onClick={() => setShowPassword(!showPassword)}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                </label>
+              )}
+              {mode !== "forgot" && (
+                <div className="auth-password-field">
+                  <label htmlFor="auth-password">密码</label>
+                  <div className="auth-password">
+                    <input
+                      key={mode}
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder={
+                        mode === "login" ? "输入密码" : "设置账户密码"
+                      }
+                      autoComplete={
+                        mode === "login" ? "current-password" : "new-password"
+                      }
+                      minLength={mode === "login" ? 1 : 6}
+                      maxLength={128}
+                      required
+                      disabled={busy}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </div>
-              </div>
-              {mode === "signup" && (
-                <small>至少 12 位，包含字母和数字。请使用独立密码。</small>
+              )}
+              {mode === "signup" && <small>至少 6 位。</small>}
+              {mode === "login" && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setMode("forgot");
+                    setMessage("");
+                  }}
+                >
+                  忘记密码
+                </button>
               )}
               <button className="button primary" type="submit" disabled={busy}>
                 {busy
                   ? "正在处理…"
-                  : mode === "login"
-                    ? "登录 FlowDay"
-                    : "创建账户"}
+                  : {
+                      login: "登录 FlowDay",
+                      signup: "创建账户",
+                      forgot: "发送重置邮件",
+                      reset: "保存新密码",
+                    }[mode]}
               </button>
             </form>
             {hasLocalData && (

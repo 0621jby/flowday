@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { localDate } from "../src/modules/core/model";
+import { addDays } from "../src/modules/planning/calendar";
 
 test("Mock goal breakdown is preview-only until explicit confirmation, then persists", async ({
   page,
@@ -26,6 +28,12 @@ test("Mock goal breakdown is preview-only until explicit confirmation, then pers
     JSON.parse(localStorage.getItem("flowday.workspace.v1")!),
   );
   expect(unconfirmed).toEqual(before);
+  const stage = page.locator(".ai-stage").first();
+  await stage.getByRole("checkbox", { name: "加入日历" }).first().check();
+  const appointmentDate = addDays(localDate(), 2);
+  await stage.getByLabel("日期", { exact: true }).fill(appointmentDate);
+  await stage.getByLabel("开始时间", { exact: true }).fill("10:15");
+  await stage.getByLabel("结束时间", { exact: true }).fill("10:45");
   await page
     .getByRole("button", { name: "确认执行此方案", exact: true })
     .click();
@@ -43,6 +51,9 @@ test("Mock goal breakdown is preview-only until explicit confirmation, then pers
   );
   expect(after.goals.length).toBe(before.goals.length + 1);
   expect(after.tasks.length).toBe(before.tasks.length + 3);
+  expect(after.blocks).toEqual([
+    expect.objectContaining({ date: appointmentDate, start: 615, end: 645 }),
+  ]);
 });
 
 test("task details offer contextual help, retain rule fallback, and preserve original task", async ({

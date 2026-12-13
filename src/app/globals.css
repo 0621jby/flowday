@@ -2559,3 +2559,30 @@ small {
   outline: 2px solid #527d64;
   outline-offset: 2px;
 }
+
+.task-panel > .fixed-time-list {
+  margin: 0 16px 10px;
+  padding: 0;
+}
+.task-panel > .fixed-time-list > li {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-inline: 12px;
+}
+.task-panel > .fixed-time-list time {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.coach-card .coach-action {
+  width: fit-content;
+  align-self: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: auto;
+  padding: 10px 4px 0;
+  border-bottom: 0;
+}
+.coach-card .coach-plan-tools {
+  margin-top: 12px;
+}

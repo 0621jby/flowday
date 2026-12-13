@@ -50,11 +50,24 @@ test("calendar task can be edited and permanently deleted, with cancel and histo
     .locator(".event-content")
     .filter({ hasText: "日历中修改的任务" })
     .click();
+  const scheduleEditor = page.getByRole("region", { name: "编辑任务安排" });
+  await expect(
+    scheduleEditor.getByRole("button", { name: "取消时段，保留任务" }),
+  ).toBeVisible();
+  await expect(
+    scheduleEditor.getByRole("button", { name: "删除任务", exact: true }),
+  ).toHaveCount(0);
+  await scheduleEditor.getByRole("button", { name: "编辑任务详情" }).click();
   await page.getByRole("button", { name: "删除任务", exact: true }).click();
   await page.getByRole("button", { name: "保留任务", exact: true }).click();
   await expect(
     page.locator(".event-content").filter({ hasText: "日历中修改的任务" }),
   ).toBeVisible();
+  await page
+    .locator(".event-content")
+    .filter({ hasText: "日历中修改的任务" })
+    .click();
+  await scheduleEditor.getByRole("button", { name: "编辑任务详情" }).click();
   await page.getByRole("button", { name: "删除任务", exact: true }).click();
   await page.getByRole("button", { name: "确认删除", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -15,7 +15,16 @@ import {
 } from "@/modules/coach/guidance";
 import type { executionProfile } from "@/modules/coach/context";
 import { isPending } from "@/modules/core/execution";
+import { addDays } from "@/modules/planning/calendar";
+import { clockTime } from "@/modules/planning/scheduler";
 import "./ai-coach.css";
+
+type AppointmentDraft = { date: string; start: string; end: string };
+function clockMinutes(value: string) {
+  if (!/^\d{2}:\d{2}$/.test(value)) return NaN;
+  const [hour, minute] = value.split(":").map(Number);
+  return hour * 60 + minute;
+}
 
 type Preview = {
   proposal: CoachProposal;
@@ -174,6 +183,9 @@ export function AiCoachPanel({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [appointments, setAppointments] = useState<
+    Record<string, AppointmentDraft>
+  >({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [success, setSuccess] = useState("");
   const lock = useRef(false);
@@ -360,7 +372,10 @@ export function AiCoachPanel({
                 ...(!account ? { state } : {}),
               });
               proposalSchema.parse(result.proposal);
-              if (active.current) setPreview(result);
+              if (active.current) {
+                setAppointments({});
+                setPreview(result);
+              }
             } catch (e) {
               if (active.current)
                 setError(
@@ -428,12 +443,70 @@ export function AiCoachPanel({
                     {i + 1}. {stage.title}
                   </h4>
                   <ul>
-                    {stage.tasks.map((t, j) => (
-                      <li key={j}>
-                        {t.title} · 预计{t.minutes}分钟 · 第{t.dayOffset + 1}天
-                        {t.notes && <p>{t.notes}</p>}
-                      </li>
-                    ))}
+                    {stage.tasks.map((t, j) => {
+                      const index = preview.proposal.advice.stages
+                        .slice(0, i)
+                        .reduce((sum, item) => sum + item.tasks.length, j);
+                      const id = `ai-${preview.proposal.id}-${index}`;
+                      const draft = appointments[id];
+                      return (
+                        <li key={id}>
+                          {t.title} · 预计{t.minutes}分钟 · 第{t.dayOffset + 1}
+                          天{t.notes && <p>{t.notes}</p>}
+                          <label className="ai-check">
+                            <input
+                              type="checkbox"
+                              checked={!!draft}
+                              disabled={busy}
+                              onChange={(event) => {
+                                const next = { ...appointments };
+                                if (event.target.checked)
+                                  next[id] = {
+                                    date: addDays(
+                                      preview.proposal.day,
+                                      t.dayOffset,
+                                    ),
+                                    start: "09:00",
+                                    end: clockTime(540 + t.minutes),
+                                  };
+                                else delete next[id];
+                                setAppointments(next);
+                              }}
+                            />
+                            加入日历
+                          </label>
+                          {draft && (
+                            <div className="form-grid">
+                              {(
+                                [
+                                  ["date", "日期"],
+                                  ["start", "开始时间"],
+                                  ["end", "结束时间"],
+                                ] as const
+                              ).map(([field, label]) => (
+                                <label className="field" key={field}>
+                                  {label}
+                                  <input
+                                    type={field === "date" ? "date" : "time"}
+                                    value={draft[field]}
+                                    disabled={busy}
+                                    onChange={(event) =>
+                                      setAppointments({
+                                        ...appointments,
+                                        [id]: {
+                                          ...draft,
+                                          [field]: event.target.value,
+                                        },
+                                      })
+                                    }
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}
@@ -531,6 +604,14 @@ export function AiCoachPanel({
                   try {
                     const result = await post("/api/coach/confirm", {
                       token: preview.token,
+                      appointments: Object.entries(appointments).map(
+                        ([taskId, draft]) => ({
+                          taskId,
+                          date: draft.date,
+                          start: clockMinutes(draft.start),
+                          end: clockMinutes(draft.end),
+                        }),
+                      ),
                       ...(!account ? { state } : {}),
                     });
                     const changes = deltaSchema.parse(result.changes);
