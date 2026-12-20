@@ -124,13 +124,32 @@ export function buildCoachContext(
   includeLocalGrowth = true,
 ) {
   const clock = coachClock(input.timezone);
-  state = withOccurrences(state, [clock.day], clock.day);
+  if (input.mode === "capture") {
+    // There is no reason to expand recurrences, profile a history or send it
+    // back to the browser for a request that only needs today's date.
+    state = {
+      ...state,
+      tasks: [],
+      goals: [],
+      reviews: [],
+      events: [],
+      blocks: [],
+      fixedTimes: [],
+      session: null,
+    };
+  } else {
+    state = withOccurrences(state, [clock.day], clock.day);
+  }
   const selection = reportWindow(input.choices);
+  const reviewStart = input.choices?.includes("profile-summary")
+    ? addDays(clock.day, -6)
+    : "";
+  const personalTasks = input.mode !== "profile" && input.mode !== "capture";
   if (input.taskId && !state.tasks.some((t) => t.id === input.taskId))
     throw new Error("任务已不存在，请重新选择。");
   if (input.goalId && !state.goals.some((g) => g.id === input.goalId))
     throw new Error("目标已不存在，请重新选择。");
-  const tasks = [...state.tasks]
+  const tasks = (personalTasks ? [...state.tasks] : [])
     .sort(
       (a, b) =>
         Number(b.id === input.taskId) - Number(a.id === input.taskId) ||
@@ -149,6 +168,9 @@ export function buildCoachContext(
     .filter(
       (g) => g.id === input.goalId || tasks.some((t) => t.goalId === g.id),
     )
+    .sort(
+      (a, b) => Number(b.id === input.goalId) - Number(a.id === input.goalId),
+    )
     .slice(0, 8)
     .map((g) => ({ ...g, description: g.description.slice(0, 180) }));
   return {
@@ -160,20 +182,21 @@ export function buildCoachContext(
       dayEnd: state.settings.dayEnd,
       capacity: state.settings.capacity,
     },
-    tasks: input.mode === "profile" ? [] : tasks,
-    goals: input.mode === "profile" ? [] : goals,
-    blocks: (input.mode === "profile" ? [] : state.blocks)
+    tasks: personalTasks ? tasks : [],
+    goals: personalTasks ? goals : [],
+    blocks: (personalTasks ? state.blocks : [])
       .filter((b) => tasks.some((t) => t.id === b.taskId))
       .slice(0, 40),
-    sessionTaskId:
-      input.mode === "profile" ? null : (state.session?.taskId ?? null),
+    sessionTaskId: personalTasks ? (state.session?.taskId ?? null) : null,
     profile: executionProfile(
       state,
       clock.day,
       input.mode === "profile" ? selection.days : 30,
     ),
     growth:
-      includeLocalGrowth && state.settings.growth?.shareWithAi
+      input.mode !== "capture" &&
+      includeLocalGrowth &&
+      state.settings.growth?.shareWithAi
         ? coachGrowthReport(
             growthReport(state, selection.days, clock.day, input.timezone),
             selection,
@@ -186,7 +209,7 @@ export function buildCoachContext(
       .map(({ start, end }) => ({ start, end })),
     reviews: input.includeReviews
       ? [...state.reviews]
-          .filter((r) => r.date <= clock.day)
+          .filter((r) => r.date >= reviewStart && r.date <= clock.day)
           .sort((a, b) => b.date.localeCompare(a.date))
           .slice(0, 3)
           .map((r) => ({

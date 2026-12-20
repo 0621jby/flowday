@@ -9,15 +9,42 @@ import {
 import { clockTime } from "../planning/scheduler";
 import { coachClock } from "./context";
 import { isPending } from "../core/execution";
+import { goalStatus } from "../core/goals";
 import { materializeOccurrence } from "../core/recurrence";
 import { planBudget } from "./guidance";
 import { compileTaskAction } from "./task-action";
 import {
+  captureRowsSchema,
   proposalSchema,
   type CoachProposal,
   type CoachAdvice,
   type CoachInput,
 } from "./schema";
+
+export function selectCaptureRows(
+  proposal: CoachProposal,
+  input: unknown,
+): CoachProposal {
+  if (proposal.input.mode !== "capture") {
+    if (input !== undefined) throw new Error("只有整理清单可以选择新增任务。");
+    return proposal;
+  }
+  const parsed = captureRowsSchema.safeParse(input);
+  if (!parsed.success)
+    throw new Error("请勾选需要添加的任务，检查标题、日期和时长。");
+  const seen = new Set<number>();
+  const steps = parsed.data.map(({ index, date, ...fields }) => {
+    const source = proposal.advice.steps[index];
+    if (!source || seen.has(index))
+      throw new Error("清单内容已变化，请重新整理。");
+    seen.add(index);
+    const dayOffset = (Date.parse(date) - Date.parse(proposal.day)) / 86400000;
+    if (dayOffset < 0 || dayOffset > 60)
+      throw new Error("任务日期请选今天到 60 天内。");
+    return { ...source, ...fields, dayOffset };
+  });
+  return { ...proposal, advice: { ...proposal.advice, steps } };
+}
 
 export function compileProposal(
   state: AppState,
@@ -49,14 +76,24 @@ export function compileProposal(
     );
   }
   if (
-    input.mode === "profile" &&
+    (input.mode === "profile" || input.mode === "ask") &&
     (advice.stages.length ||
       advice.steps.length ||
       advice.moves.length ||
       advice.scheduleTaskIds.length ||
-      advice.goalTitle)
+      advice.goalTitle ||
+      advice.goalDescription ||
+      advice.adjustPlan)
   )
-    throw new Error("执行画像不能修改工作区。");
+    throw new Error(
+      input.mode === "ask"
+        ? "教练问答不能修改工作区。"
+        : "执行画像不能修改工作区。",
+    );
+  if (input.mode === "profile" || input.mode === "ask")
+    return { state, impact: [], hasChanges: false };
+  if (input.mode === "capture" && (advice.adjustPlan || advice.goalDescription))
+    throw new Error("整理清单只能新增待办任务。");
   if (input.mode !== "goal" && (advice.goalTitle || advice.stages.length))
     throw new Error("当前求助不能额外创建目标。");
   if (
@@ -77,8 +114,15 @@ export function compileProposal(
     (advice.goalTitle
       ? `ai-${p.id}-goal`
       : (state.tasks.find((t) => t.id === input.taskId)?.goalId ?? null));
-  if (input.goalId && !state.goals.some((g) => g.id === input.goalId))
-    throw new Error("目标已不存在。");
+  if (input.goalId) {
+    const target = state.goals.find((g) => g.id === input.goalId);
+    if (!target) throw new Error("目标已不存在。");
+    if (input.mode === "goal" && advice.stages.length) {
+      if (goalStatus(target) !== "active")
+        throw new Error("目标已结束，请选择进行中的目标。");
+      impact.push(`添加到目标：${target.title}`);
+    }
+  }
   const allTasks = [
     ...advice.stages.flatMap((stage) =>
       stage.tasks.map((t) => ({
@@ -131,6 +175,13 @@ export function compileProposal(
   }
   if (input.mode === "help" && allTasks.length)
     impact.push("原任务保持不变；新增小行动不代表原任务已经完成。");
+  if (input.mode === "capture") {
+    return {
+      state: validateWorkspace(next),
+      impact,
+      hasChanges: allTasks.length > 0,
+    };
+  }
   const moveIds = new Set<string>();
   for (const move of advice.moves) {
     if (moveIds.has(move.taskId)) throw new Error("同一任务存在重复改期建议。");
@@ -276,13 +327,16 @@ export function makeProposal(
   advice: CoachAdvice,
   now = new Date(),
 ): CoachProposal {
+  // A follow-up needs history only for generation. Do not repeat earlier
+  // questions in every signed response or its cached copy.
+  const { history: _history, ...request } = input;
   return {
     id: crypto.randomUUID(),
     revision: state.revision,
     createdAt: now.toISOString(),
     expiresAt: now.getTime() + 10 * 60 * 1000,
     day: coachClock(input.timezone, now).day,
-    input,
+    input: request,
     advice,
   };
 }

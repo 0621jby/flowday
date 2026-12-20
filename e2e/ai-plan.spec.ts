@@ -11,8 +11,10 @@ test("explicit coach instructions reserve time and edit or delete only after con
       localStorage.setItem("flowday.workspace.v1", JSON.stringify(seed));
   }, state);
   await page.goto("/");
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
   await page
-    .getByRole("button", { name: "AI 调整今日计划", exact: true })
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "调整计划", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "AI 执行教练" });
   const describe = dialog.getByLabel("给 AI 的情况说明");
@@ -71,8 +73,10 @@ test("AI plan preview preserves confirmed blocks and only defers low-priority wo
       localStorage.setItem("flowday.workspace.v1", JSON.stringify(s));
   }, state);
   await page.goto("/");
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
   await page
-    .getByRole("button", { name: "AI 调整今日计划", exact: true })
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "调整计划", exact: true })
     .click();
   await page
     .getByLabel("给 AI 的情况说明")

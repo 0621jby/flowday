@@ -49,11 +49,7 @@ import {
   taskStatusLabels,
 } from "@/modules/core/execution";
 import { loadForDay } from "@/modules/core/growth";
-import {
-  formatDuration,
-  formatTimer,
-  wholeMinutes,
-} from "@/modules/core/format";
+import { formatDuration, wholeMinutes } from "@/modules/core/format";
 import { FixedTimeSettings } from "./fixed-time-settings";
 import {
   clearInactiveReservations,
@@ -65,15 +61,18 @@ import {
   visibleSeriesIds,
   withOccurrences,
 } from "@/modules/core/recurrence";
-import { FocusZen } from "./workspace/focus-zen";
+import { FocusZen, SessionTime } from "./workspace/focus-zen";
 import { ThemeControl } from "./workspace/theme-control";
 import { TodayView } from "./workspace/today-view";
 import { WorkspaceEmpty } from "./workspace/workspace-empty";
-import { InkCheck, PlantStamp } from "./workspace/paper-art";
+import { InkCheck } from "./workspace/paper-art";
+import { CoachFlower, useCoachFlower } from "./workspace/coach-flower";
+import { PlantFeedback, type PlantNotice } from "./workspace/plant-feedback";
+import { stageForFocus } from "@/modules/core/rhythm-plant";
 import type { parseQuickTaskInput } from "@/modules/coach/task-intent";
-import { AiCoachPanel } from "./ai-coach";
 import type { CoachInput } from "@/modules/coach/schema";
-import { ReviewJournal } from "@/components/review-journal";
+import { AiCoachPanel } from "./coach/lazy";
+import type { CoachMemory } from "./coach/use-coach";
 import { CompletionChart } from "@/components/completion-chart";
 import {
   DataControls,
@@ -96,6 +95,8 @@ import { goalStatus, removeGoal } from "@/modules/core/goals";
 import {
   currentTask,
   orderTasks,
+  priorityLabel,
+  taskGroups,
   selectTodayTasks,
   selectOverdueTasks,
   type TaskOrder,
@@ -107,7 +108,6 @@ import {
   localDate,
   uid,
 } from "@/modules/core/model";
-import { PlanningCalendar } from "@/components/planning-calendar";
 import { addDays, applyCalendarChange } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { recoverySuggestion, type Obstacle } from "@/modules/coach/coach";
@@ -118,6 +118,9 @@ import { GoalForm } from "./workspace/goal-form";
 import { GoalsView } from "./workspace/goals-view";
 import { SettingsForm } from "./workspace/settings-form";
 import { InstallFlowDay } from "./pwa";
+// These views need to work even if the network drops just after opening today.
+import { PlanningCalendar } from "./planning-calendar";
+import { ReviewJournal } from "./review-journal";
 
 type View =
   "today" | "tasks" | "plan" | "goals" | "review" | "insights" | "settings";
@@ -129,7 +132,6 @@ const navItems = [
   { id: "review", label: "每日复盘", icon: BookOpen },
   { id: "insights", label: "数据洞察", icon: BarChart3 },
 ] as const;
-const priorityLabel = { high: "高优先级", medium: "中优先级", low: "低优先级" };
 export function Workspace({
   account,
   tryMode = false,
@@ -183,6 +185,8 @@ export function Workspace({
     }
   }, [account]);
   const [view, setView] = useState<View>("today");
+  const [reviewOpened, setReviewOpened] = useState(false);
+  const [flowerVisible, toggleFlower] = useCoachFlower();
   useEffect(() => {
     if (!account || view !== "insights") return;
     let active = true;
@@ -220,12 +224,14 @@ export function Workspace({
   const [adaptiveOpen, setAdaptiveOpen] = useState(false);
   const [adaptiveTask, setAdaptiveTask] = useState<string>();
   const [coachTask, setCoachTask] = useState<Task | null>(null);
+  const coachMemory = useRef<CoachMemory | null>(null);
   const [aiRequest, setAiRequest] = useState<{
     mode: CoachInput["mode"];
     goalId?: string;
   } | null>(null);
   const [obstacle, setObstacle] = useState<Obstacle>("large");
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<string | PlantNotice>("");
+  const celebrating = typeof toast !== "string";
   const [notifications, setNotifications] = useState(false);
   const [accountMenu, setAccountMenu] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -259,8 +265,16 @@ export function Workspace({
     const syncClock = () => {
       window.clearInterval(timer);
       if (document.hidden) return;
+      // The workspace only reads hours and minutes. Timer seconds belong to
+      // the two focus displays, including after returning from the background.
+      let minute = Math.floor(Date.now() / 60000);
       setNow(Date.now());
-      timer = window.setInterval(() => setNow(Date.now()), 1000);
+      timer = window.setInterval(() => {
+        const time = Date.now();
+        if (Math.floor(time / 60000) === minute) return;
+        minute = Math.floor(time / 60000);
+        setNow(time);
+      }, 1000);
     };
     syncClock();
     document.addEventListener("visibilitychange", syncClock);
@@ -311,6 +325,21 @@ export function Workspace({
   const notify = (message: string) => setToast(message);
   const tasks = state?.tasks;
   const blocks = state?.blocks;
+  const events = state?.events;
+  const plantHistory = useMemo(() => {
+    const counts = new Map<string, number>(
+      Array.from({ length: 7 }, (_, i) => [addDays(today, -i - 1), 0]),
+    );
+    let recordedSeconds = 0;
+    for (const event of events ?? []) {
+      if (event.type !== "complete" && event.type !== "focus") continue;
+      const date = localDate(new Date(event.at));
+      if (event.type === "focus") {
+        if (date === today) recordedSeconds += event.seconds ?? 0;
+      } else if (counts.has(date)) counts.set(date, counts.get(date)! + 1);
+    }
+    return { recordedSeconds, recent7DaysDone: [...counts.values()] };
+  }, [events, today]);
   const todayTasks = useMemo(() => {
     if (!state) return [];
     const projected = withOccurrences(state, [today], today);
@@ -354,6 +383,25 @@ export function Workspace({
       taskOrder,
     );
   }, [state, today, view, filter, goalFilter, query, taskOrder]);
+  const taskSections = useMemo(
+    () => taskGroups(visibleTasks, taskOrder, today),
+    [visibleTasks, taskOrder, today],
+  );
+  const goalsById = useMemo(
+    () => new Map(state?.goals.map((g) => [g.id, g])),
+    [state?.goals],
+  );
+  const timesByTask = useMemo(() => {
+    const times = new Map<string, string[]>();
+    for (const block of [...(blocks ?? [])]
+      .filter((b) => b.date === today)
+      .sort((a, b) => a.start - b.start)) {
+      const ranges = times.get(block.taskId) ?? [];
+      ranges.push(`${clockTime(block.start)}–${clockTime(block.end)}`);
+      times.set(block.taskId, ranges);
+    }
+    return times;
+  }, [blocks, today]);
   const updateBlocked =
     saving || !!pending || taskDrafts.length > 0 || !!state?.session?.running;
   if (!ready)
@@ -409,15 +457,16 @@ export function Workspace({
     recommendation.block?.taskId === topTask?.id
       ? recommendation.block
       : undefined;
-  const elapsed = session ? focusSeconds(session, now) : 0;
-  const goalOf = (t: Task) => state.goals.find((g) => g.id === t.goalId);
+  const goalOf = (t: Task) => (t.goalId ? goalsById.get(t.goalId) : undefined);
   const visibleGoal = state.goals.find((goal) => goal.id === goalFilter);
   const activeGoals = state.goals.filter(
     (goal) => goalStatus(goal) === "active",
   );
-  const recordedFocusSeconds = state.events
-    .filter((e) => e.type === "focus" && localDate(new Date(e.at)) === today)
-    .reduce((n, e) => n + (e.seconds ?? 0), 0);
+  const plantDay = {
+    ...plantHistory,
+    todayDone: doneToday.length,
+    todayTotal: todayTasks.length,
+  };
   const totalFocusMinutes = account
     ? totals?.focusMinutes
     : view === "insights"
@@ -497,15 +546,32 @@ export function Workspace({
     }
     return false;
   }
+  async function finishTask(task: Task, kind: "stop" | "complete") {
+    const at = Date.now();
+    const seconds = session?.taskId === task.id ? focusSeconds(session, at) : 0;
+    if (!(await commit((s) => executionCommand(s, task.id, kind, at))))
+      return false;
+    setToast({
+      kind,
+      seconds,
+      previousStage: stageForFocus(plantDay),
+      title: task.title,
+      forToday:
+        task.date === localDate(new Date(at)) &&
+        todayTasks.some((t) => t.id === task.id),
+    });
+    return true;
+  }
   function toggleTask(task: Task) {
     const command = task.execution?.abandonedAt
       ? "restore"
       : task.status === "done"
         ? "reopen"
         : "complete";
+    if (command === "complete") return finishTask(task, command);
     return commit(
       (s) => executionCommand(s, task.id, command),
-      command === "complete" ? "任务已完成" : "任务已重新打开",
+      "任务已重新打开",
     );
   }
   async function startTask(task: Task) {
@@ -522,20 +588,20 @@ export function Workspace({
     setFocusOpen(true);
   }
   async function stopFocus() {
-    if (
-      sessionTask &&
-      (await commit(
-        (s) => executionCommand(s, sessionTask.id, "stop"),
-        "专注时长已记录",
-      ))
-    )
+    if (sessionTask && (await finishTask(sessionTask, "stop")))
       setFocusOpen(false);
   }
   function openAdaptive(taskId?: string) {
     setAdaptiveTask(taskId);
     setAdaptiveOpen(true);
   }
+  function openCoach() {
+    setNotifications(false);
+    setAccountMenu(false);
+    setAiRequest({ mode: "ask" });
+  }
   function navigate(next: View) {
+    if (next === "review") setReviewOpened(true);
     if (next === "tasks") setFilter("todo");
     if (next === "today") setFilter("all");
     setView(next);
@@ -543,86 +609,111 @@ export function Workspace({
     setGoalFilter(null);
     setQuery("");
   }
-  const renderTaskRow = (task: Task, compact = false) => (
-    <div
-      key={task.id}
-      className={`task-row ${task.status === "done" ? "is-done" : ""}`}
-    >
-      {task.execution?.recurrence ? (
-        <span aria-hidden="true" className="task-check">
-          ↻
-        </span>
-      ) : (
-        <button
-          className="task-check"
-          disabled={pendingTaskIds.has(task.id)}
-          onClick={() => toggleTask(task)}
-          aria-label={
-            task.execution?.abandonedAt
-              ? `恢复 ${task.title}`
-              : task.status === "done"
-                ? `重新打开 ${task.title}`
-                : `完成 ${task.title}`
-          }
-        >
-          {task.status === "done" && <InkCheck />}
-        </button>
-      )}
-      <button
-        className="task-main"
-        disabled={pendingTaskIds.has(task.id)}
-        onClick={() => {
-          setSeriesEditDate(undefined);
-          setEditor(task);
-        }}
+  const renderTaskRow = (task: Task, compact = false) => {
+    const goal = goalOf(task);
+    const phase = taskPhase(state, task, today);
+    const schedule = timesByTask.get(task.id);
+    return (
+      <div
+        key={task.id}
+        className={`task-row ${task.status === "done" ? "is-done" : ""}`}
       >
-        <strong>{task.title}</strong>
-        <span>
-          <small>
-            {task.execution?.recurrence
-              ? repeatLabel(task.execution.recurrence)
-              : task.execution?.occurrence
-                ? task.status === "done"
-                  ? "已打卡"
-                  : "重复行动"
-                : taskStatusLabels[taskPhase(state, task, today)]}
-          </small>
-          {pendingTaskIds.has(task.id) && (
-            <small>{online && !taskSyncError ? "待同步" : "保留在本机"}</small>
-          )}
-          {goalOf(task) && (
-            <>
-              <i className={`dot ${goalOf(task)?.color}`} />
-              {goalOf(task)?.title}
-              <b>·</b>
-            </>
-          )}
-          <Clock3 size={12} />
-          {task.minutes} 分钟
-          {!compact && task.date !== today && (
-            <>
-              <b>·</b>
-              {task.date || "未安排日期"}
-            </>
-          )}
-        </span>
-      </button>
-      <span className={`priority ${task.priority}`}>
-        <Flag size={12} />
-        <span>{priorityLabel[task.priority]}</span>
-      </span>
-      {isPending(task) && (
+        {task.execution?.recurrence ? (
+          <span aria-hidden="true" className="task-check repeat-symbol">
+            ↻
+          </span>
+        ) : (
+          <button
+            className="task-check"
+            disabled={pendingTaskIds.has(task.id)}
+            onClick={() => toggleTask(task)}
+            aria-label={
+              task.execution?.abandonedAt
+                ? `恢复 ${task.title}`
+                : task.status === "done"
+                  ? `重新打开 ${task.title}`
+                  : `完成 ${task.title}`
+            }
+          >
+            {task.status === "done" && <InkCheck />}
+          </button>
+        )}
         <button
-          className="icon-btn row-play"
+          className="task-main"
           disabled={pendingTaskIds.has(task.id)}
-          onClick={() => startTask(task)}
-          aria-label={`开始 ${task.title}`}
+          onClick={() => {
+            setSeriesEditDate(undefined);
+            setEditor(task);
+          }}
         >
-          <Play size={15} />
+          <strong>{task.title}</strong>
+          <span className="task-details">
+            <span
+              className="task-time"
+              data-scheduled={!!schedule || undefined}
+              title={schedule?.join("、")}
+            >
+              <Clock3 size={12} />
+              {schedule
+                ? `${schedule[0]}${schedule.length > 1 ? " +" + (schedule.length - 1) : ""}`
+                : `${task.minutes} 分钟`}
+            </span>
+            {!compact && task.date && task.date !== today && (
+              <time dateTime={task.date}>{task.date}</time>
+            )}
+            {task.execution?.dueDate &&
+              task.execution.dueDate !== task.date && (
+                <span>{task.execution.dueDate} 截止</span>
+              )}
+            {(task.execution?.recurrence ||
+              task.execution?.occurrence ||
+              (phase !== "pending" && phase !== "done")) && (
+              <small data-phase={phase}>
+                {task.execution?.recurrence
+                  ? repeatLabel(task.execution.recurrence)
+                  : task.execution?.occurrence
+                    ? task.status === "done"
+                      ? "已打卡"
+                      : "重复行动"
+                    : taskStatusLabels[phase]}
+              </small>
+            )}
+            {pendingTaskIds.has(task.id) && (
+              <small>
+                {online && !taskSyncError ? "待同步" : "保留在本机"}
+              </small>
+            )}
+            {goal && (
+              <span className="task-goal" title={goal.title}>
+                <i className={`dot ${goal.color}`} />
+                {goal.title}
+              </span>
+            )}
+          </span>
         </button>
-      )}
-    </div>
-  );
+        {task.status !== "done" && (
+          <span
+            className={`priority ${task.priority}`}
+            title={priorityLabel[task.priority]}
+            aria-label={priorityLabel[task.priority]}
+          >
+            <Flag size={12} />
+            <span>{priorityLabel[task.priority]}</span>
+          </span>
+        )}
+        {isPending(task) && (
+          <button
+            className="icon-btn row-play"
+            disabled={pendingTaskIds.has(task.id)}
+            onClick={() => startTask(task)}
+            aria-label={`开始 ${task.title}`}
+          >
+            <Play size={15} />
+          </button>
+        )}
+      </div>
+    );
+  };
   const heading = {
     today: "我的一天",
     tasks: "所有任务",
@@ -641,6 +732,7 @@ export function Workspace({
       )}
       <div
         className="app-shell"
+        data-celebrating={celebrating || undefined}
         inert={saving}
         aria-busy={saving}
         data-pwa-update-blocked={updateBlocked ? "" : undefined}
@@ -663,12 +755,12 @@ export function Workspace({
             <Plus size={18} />
             新建任务<span>N</span>
           </button>
-          <div className="nav-caption">工作空间</div>
           <nav aria-label="主导航">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 className={`nav-item ${view === item.id ? "active" : ""}`}
+                aria-current={view === item.id ? "page" : undefined}
                 onClick={() => navigate(item.id)}
               >
                 <item.icon size={19} />
@@ -679,12 +771,16 @@ export function Workspace({
               </button>
             ))}
           </nav>
+          {!tryMode && (
+            <button
+              className="nav-item coach-nav"
+              aria-haspopup="dialog"
+              onClick={openCoach}
+            >
+              <CoachFlower /> AI 教练
+            </button>
+          )}
           <div className="sidebar-bottom">
-            <div className="quiet-card">
-              <PlantStamp className="quiet-art" />
-              <strong>进步，不必匆忙。</strong>
-              <p>每天一小步，也能走很远。</p>
-            </div>
             <button
               className={`nav-item ${view === "settings" ? "active" : ""}`}
               onClick={() => navigate("settings")}
@@ -708,6 +804,9 @@ export function Workspace({
               <span className="breadcrumb-root">工作空间</span>
               <ChevronRight size={13} aria-hidden="true" />
               <span>{heading}</span>
+            </div>
+            <div className="mobile-brand">
+              <Leaf size={17} aria-hidden="true" /> FlowDay
             </div>
             <button
               className="topbar-feedback text-button"
@@ -787,6 +886,26 @@ export function Workspace({
                 </button>
                 {accountMenu && (
                   <div className="topbar-account-menu" id="topbar-account-menu">
+                    {!tryMode && (
+                      <>
+                        <button
+                          className="text-button mobile-insights-link"
+                          aria-haspopup="dialog"
+                          onClick={openCoach}
+                        >
+                          <Sparkles size={16} /> 打开 AI 教练
+                        </button>
+                        <button
+                          className="text-button mobile-insights-link"
+                          onClick={() => {
+                            toggleFlower();
+                            setAccountMenu(false);
+                          }}
+                        >
+                          {flowerVisible ? "收起教练小花" : "显示教练小花"}
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       className="text-button mobile-insights-link"
@@ -817,12 +936,6 @@ export function Workspace({
                     ? "当前使用云端账户，数据按账户隔离保存。"
                     : "当前为本地版本，数据保存在此浏览器。"}
                 </p>
-                {!tryMode && (
-                  <p>
-                    AI
-                    教练提供预览后确认的建议，真实模型连接状态见教练面板；规则教练仍可直接使用。
-                  </p>
-                )}
                 <button
                   className="text-button"
                   onClick={() => {
@@ -1000,20 +1113,18 @@ export function Workspace({
                 </button>
               </div>
             )}
-            {state.tasks.some((t) =>
-              ["t1", "t2", "t3", "t4"].includes(t.id),
-            ) && (
-              <div className="sample-banner">
-                <Leaf size={13} />
-                <span>
-                  这里有几件示例任务，帮你感受
-                  FlowDay。你可以编辑它们，或添加自己的第一件事。
-                </span>
-                <button onClick={() => openNewTask()}>
-                  添加我的任务 <ArrowRight size={13} />
-                </button>
-              </div>
-            )}
+            {view === "today" &&
+              state.tasks.some((t) =>
+                ["t1", "t2", "t3", "t4"].includes(t.id),
+              ) && (
+                <div className="sample-banner">
+                  <Leaf size={13} />
+                  <span>以下含可编辑的示例任务</span>
+                  <button onClick={() => openNewTask()}>
+                    添加我的任务 <ArrowRight size={13} />
+                  </button>
+                </div>
+              )}
             {view === "today" && (
               <TodayView
                 state={state}
@@ -1028,7 +1139,11 @@ export function Workspace({
                 sessionRunning={session?.running}
                 currentReservation={currentReservation}
                 executionLoad={executionLoad}
-                focusMinutes={wholeMinutes(recordedFocusSeconds)}
+                focusMinutes={wholeMinutes(plantDay.recordedSeconds)}
+                plantStage={stageForFocus(
+                  plantDay,
+                  session ? focusSeconds(session, now) : 0,
+                )}
                 filter={filter}
                 setFilter={setFilter}
                 overdue={overdue}
@@ -1037,7 +1152,7 @@ export function Workspace({
                 startTask={startTask}
                 renderTask={(task) => renderTaskRow(task, true)}
                 onPlan={() => setView("plan")}
-                onReview={() => setView("review")}
+                onReview={() => navigate("review")}
                 onGoals={() => setView("goals")}
                 onGoalTasks={(id) => {
                   setView("tasks");
@@ -1075,18 +1190,21 @@ export function Workspace({
                     <div className="tabs">
                       <button
                         className={filter === "all" ? "selected" : ""}
+                        aria-pressed={filter === "all"}
                         onClick={() => setFilter("all")}
                       >
                         全部
                       </button>
                       <button
                         className={filter === "todo" ? "selected" : ""}
+                        aria-pressed={filter === "todo"}
                         onClick={() => setFilter("todo")}
                       >
                         待完成
                       </button>
                       <button
                         className={filter === "done" ? "selected" : ""}
+                        aria-pressed={filter === "done"}
                         onClick={() => setFilter("done")}
                       >
                         已完成
@@ -1115,7 +1233,17 @@ export function Workspace({
                       <option value="priority">按优先级</option>
                     </select>
                   </div>
-                  {visibleTasks.map((task) => renderTaskRow(task))}
+                  {taskSections.map((section) => (
+                    <div className="task-section" key={section.label}>
+                      {taskSections.length > 1 && (
+                        <h2>
+                          {section.label}
+                          <span>{section.tasks.length}</span>
+                        </h2>
+                      )}
+                      {section.tasks.map((task) => renderTaskRow(task))}
+                    </div>
+                  ))}
                   {!visibleTasks.length && (
                     <WorkspaceEmpty
                       title="没有找到任务"
@@ -1177,6 +1305,9 @@ export function Workspace({
               <GoalsView
                 state={state}
                 today={today}
+                todayTasks={todayTasks}
+                onCheck={toggleTask}
+                pendingTaskIds={pendingTaskIds}
                 account={account}
                 onCreate={() => setGoalOpen(true)}
                 onOpen={(goal) => {
@@ -1196,17 +1327,19 @@ export function Workspace({
                 }
               />
             )}
-            <div hidden={view !== "review"}>
-              <ReviewJournal
-                cloud={!!account}
-                account={account}
-                historyVisible={view === "review"}
-                hydrate={hydrate}
-                state={state}
-                update={update}
-                notify={notify}
-              />
-            </div>
+            {reviewOpened && (
+              <div hidden={view !== "review"}>
+                <ReviewJournal
+                  cloud={!!account}
+                  account={account}
+                  historyVisible={view === "review"}
+                  hydrate={hydrate}
+                  state={state}
+                  update={update}
+                  notify={notify}
+                />
+              </div>
+            )}
             {view === "insights" && (
               <>
                 <PageHeading title="数据洞察" />
@@ -1327,40 +1460,6 @@ export function Workspace({
                 </section>
               </>
             )}
-            {!tryMode && (view === "today" || view === "goals") && (
-              <div className="ai-entry" aria-label="AI 教练入口">
-                <span className="muted">
-                  <Sparkles size={14} /> AI 执行教练
-                </span>
-                <button
-                  className="button secondary"
-                  onClick={() =>
-                    setAiRequest({
-                      mode: "goal",
-                      ...(goalFilter ? { goalId: goalFilter } : {}),
-                    })
-                  }
-                >
-                  AI 拆解新目标
-                </button>
-                {view === "today" && (
-                  <>
-                    <button
-                      className="button secondary"
-                      onClick={() => setAiRequest({ mode: "plan" })}
-                    >
-                      AI 调整今日计划
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={() => setAiRequest({ mode: "profile" })}
-                    >
-                      查看执行画像
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
           </main>
         </div>
         <nav className="mobile-nav" aria-label="移动导航">
@@ -1368,29 +1467,52 @@ export function Workspace({
             <button
               key={item.id}
               className={view === item.id ? "active" : ""}
+              aria-current={view === item.id ? "page" : undefined}
               onClick={() => navigate(item.id)}
             >
               <item.icon size={20} />
               <span>{item.label}</span>
             </button>
           ))}
+          {!tryMode && flowerVisible && (
+            <button
+              className="coach-float"
+              aria-label="AI 教练"
+              aria-haspopup="dialog"
+              title="AI 教练"
+              onClick={openCoach}
+            >
+              <CoachFlower />
+              <span>AI 教练</span>
+            </button>
+          )}
         </nav>
         {session && sessionTask && !focusOpen && (
           <button
             className="floating-session"
             onClick={() => setFocusOpen(true)}
           >
-            <span className="pulse-dot" />
-            <span>{sessionTask.title}</span>
-            <strong>{formatTimer(elapsed)}</strong>
+            <SessionTime
+              session={session}
+              day={plantDay}
+              title={sessionTask.title}
+            />
             <Focus size={18} />
           </button>
         )}
-        {toast && (
-          <div className="toast" role="status">
-            <Check size={17} />
-            {toast}
-          </div>
+        {celebrating ? (
+          <PlantFeedback
+            notice={toast}
+            day={plantDay}
+            anchored={!tryMode && flowerVisible && !session}
+          />
+        ) : (
+          toast && (
+            <div className="toast" role="status">
+              <Check size={17} />
+              {toast}
+            </div>
+          )
         )}
         {feedbackView && (
           <Modal title="试用反馈" onClose={() => setFeedbackView(null)}>
@@ -1624,17 +1746,16 @@ export function Workspace({
                 />
               )}
             {editor !== "new" && !editor.execution?.recurrence && !tryMode && (
-              <details className="ai-rule-fallback">
-                <summary>AI 帮我推进这项任务（基于已保存的内容）</summary>
+              <TaskCoachDisclosure key={editor.id}>
                 <AiCoachPanel
-                  key={editor.id}
                   state={state}
                   update={update}
                   account={account}
                   initialMode="help"
+                  access={access}
                   taskId={editor.id}
                 />
-              </details>
+              </TaskCoachDisclosure>
             )}
           </Modal>
         )}
@@ -1840,6 +1961,8 @@ export function Workspace({
         {aiRequest && !tryMode && (
           <Modal
             title="AI 执行教练"
+            coach
+            portal
             onClose={() => {
               if (!saving) setAiRequest(null);
             }}
@@ -1849,6 +1972,13 @@ export function Workspace({
               update={update}
               account={account}
               initialMode={aiRequest.mode}
+              suggestedTask={topTask}
+              memory={aiRequest.mode === "ask" ? coachMemory : undefined}
+              access={access}
+              onVisit={(destination) => {
+                setAiRequest(null);
+                navigate(destination);
+              }}
               goalId={aiRequest.goalId ?? null}
             />
           </Modal>
@@ -1856,6 +1986,7 @@ export function Workspace({
         {coachTask && (
           <Modal
             title="一起找到更容易的开始"
+            coach={!tryMode}
             onClose={() => {
               if (!saving) setCoachTask(null);
             }}
@@ -1866,6 +1997,7 @@ export function Workspace({
                 update={update}
                 account={account}
                 initialMode="help"
+                access={access}
                 taskId={coachTask.id}
               />
             )}
@@ -1990,9 +2122,9 @@ export function Workspace({
         {focusOpen && sessionTask && session && (
           <FocusZen
             key={sessionTask.id}
+            day={plantDay}
             task={sessionTask}
-            elapsed={elapsed}
-            running={session.running}
+            session={session}
             saving={saving}
             onClose={() => {
               if (!saving) setFocusOpen(false);
@@ -2061,4 +2193,18 @@ function Metric({
 }
 function formatSeconds(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
+function TaskCoachDisclosure({ children }: { children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className="ai-rule-fallback"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary>AI 帮我推进这项任务（基于已保存的内容）</summary>
+      {opened && children}
+    </details>
+  );
 }

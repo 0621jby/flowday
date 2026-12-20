@@ -8,7 +8,7 @@ import {
   type UpdateWorkspace,
 } from "@/modules/cloud/client";
 import { HistoryList } from "./saas-controls";
-import { AiCoachPanel } from "./ai-coach";
+import { AiCoachPanel } from "./coach/lazy";
 import { FixedTimeSettings } from "./fixed-time-settings";
 import {
   executionCommand,

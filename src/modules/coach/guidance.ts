@@ -1,4 +1,12 @@
-export type CoachMode = "goal" | "help" | "plan" | "profile";
+export const coachModes = [
+  "ask",
+  "capture",
+  "plan",
+  "goal",
+  "help",
+  "profile",
+] as const;
+export type CoachMode = (typeof coachModes)[number];
 
 type GuideGroup = {
   label: string;
@@ -20,6 +28,8 @@ const reportRanges = [
 ] as const;
 
 export const coachGuide: Record<CoachMode, GuideGroup[]> = {
+  ask: [],
+  capture: [],
   goal: [
     {
       label: "目标类型",
@@ -144,6 +154,7 @@ export const coachGuide: Record<CoachMode, GuideGroup[]> = {
         ["profile-focus", "专注时段"],
         ["profile-load", "计划负荷"],
         ["profile-change", "近期变化"],
+        ["profile-summary", "生成周报"],
       ],
     },
     {
@@ -177,6 +188,15 @@ export const guideCopy: Record<
   CoachMode,
   { label: string; placeholder: string }
 > = {
+  ask: {
+    label: "想和教练聊什么？",
+    placeholder: "比如，今天只有半小时，先做哪件事？",
+  },
+  capture: {
+    label: "粘贴笔记或写下待办",
+    placeholder:
+      "明天整理会议纪要，周五前要交初稿。今天还得花 15 分钟回复邮件。",
+  },
   goal: {
     label: "想实现的具体目标",
     placeholder: "例如：两个月内用 Python 做出一个能上线的记账网站。",

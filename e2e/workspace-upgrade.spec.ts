@@ -120,10 +120,94 @@ test("focus warmup, audio teardown and session recovery use the same timer", asy
     dialog.getByRole("button", { name: "继续", exact: true }),
   ).toBeVisible();
   await dialog.getByRole("button", { name: "完成任务", exact: true }).click();
+  const notice = page.locator(".plant-feedback");
+  await expect(notice).toContainText("任务已完成 · 专注 5 分钟");
+  await expect(notice).toContainText("小盆栽开花了");
   await expect(page.locator(".rhythm-plant")).toHaveAttribute(
     "data-stage",
     "blooming",
   );
+});
+
+test("专注和悬浮计时共用成长进度，结束保留任务，连续完成刷新小花反馈", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.clock.install({ time: now });
+  const state = seedState(now);
+  state.tasks = state.tasks
+    .slice(0, 2)
+    .map((t) => ({ ...t, date: "2026-12-10" }));
+  state.blocks = [];
+  await prepare(page, state);
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("开始专注");
+  await expect(page.locator(".focus-plant")).toHaveAttribute(
+    "data-stage",
+    "resting",
+  );
+  await page.clock.fastForward(25 * 60 * 1000);
+  await expect(page.locator(".focus-plant")).toHaveAttribute(
+    "data-stage",
+    "growing",
+  );
+  await click("暂停");
+  await click("关闭");
+  await page.clock.fastForward(65000);
+  await expect(page.locator(".mini-plant")).toHaveAttribute(
+    "data-stage",
+    "growing",
+  );
+  await page.locator(".floating-session").click();
+  await click("结束本次专注，保留任务");
+  const notice = page.locator(".plant-feedback");
+  await expect(notice).toContainText("专注已结束 · 25 分钟");
+  await expect(notice).toContainText("任务已保留");
+  expect((await stored(page)).tasks[0].status).toBe("todo");
+  await click("完成 " + state.tasks[0].title);
+  await expect(notice).toContainText("今日已完成 1 / 2 项");
+  await page.clock.fastForward(2500);
+  await click("完成 " + state.tasks[1].title);
+  await page.clock.fastForward(1500);
+  await expect(notice).toContainText("今天的 2 项都完成了");
+  const flower = page.locator(".coach-float");
+  await expect(flower).toBeInViewport();
+  const rect = (await notice.boundingBox())!;
+  expect(rect.y + rect.height).toBeLessThanOrEqual(
+    (await flower.boundingBox())!.y,
+  );
+  await page.clock.fastForward(2500);
+  await expect(notice).toHaveCount(0);
+  await click("重新打开 " + state.tasks[1].title);
+  await expect(page.locator(".toast")).toContainText("任务已重新打开");
+  await expect(notice).toHaveCount(0);
+});
+
+test("保存被拒绝时不显示完成或成长提示", async ({ page }) => {
+  await page.clock.setFixedTime(now);
+  const state = seedState(now);
+  state.tasks.forEach((t) => (t.date = "2026-12-10"));
+  await prepare(page, state);
+  await page.goto("/");
+  const task = page.getByRole("button", {
+    name: "完成 " + state.tasks[0].title,
+    exact: true,
+  });
+  await expect(task).toBeVisible();
+  await page.evaluate((key) => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === key) throw new Error("模拟保存失败");
+      set.call(this, k, v);
+    };
+  }, STORAGE_KEY);
+  await task.click();
+  await expect(page.locator(".error-banner")).toBeVisible();
+  await expect(page.locator(".plant-feedback")).toHaveCount(0);
+  await expect(task).toBeVisible();
 });
 
 test("theme applies before hydration and follows system across calendar, review and coach", async ({
@@ -165,7 +249,11 @@ test("theme applies before hydration and follows system across calendar, review 
   await page.screenshot({ path: "test-results/paper-review-375-dark.png" });
   await page.getByRole("button", { name: "我的一天" }).click();
   await page.screenshot({ path: "test-results/paper-day-375-dark.png" });
-  await page.getByRole("button", { name: "AI 调整今日计划" }).click();
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "调整计划", exact: true })
+    .click();
   await expect(page.getByRole("dialog", { name: "AI 执行教练" })).toBeVisible();
   await page.screenshot({ path: "test-results/paper-coach-375-dark.png" });
   await page.keyboard.press("Escape");

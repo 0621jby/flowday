@@ -143,6 +143,7 @@
   margin-top: 12px;
 }
 .doodle-paper {
+  margin-top: 14px;
   position: relative;
   box-shadow:
     var(--shadow-paper),
@@ -178,11 +179,6 @@
   font-size: 10px;
   color: var(--muted);
   font-weight: 400;
-}
-.doodle-heading p {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 8px;
 }
 .doodle-tools {
   display: flex;
@@ -230,6 +226,9 @@
   background-size: 16px 16px;
   touch-action: pan-y;
 }
+.doodle-pad[data-empty] {
+  height: clamp(64px, 10dvh, 98px);
+}
 .doodle-pad.drawing {
   touch-action: none;
   cursor: crosshair;
@@ -274,10 +273,6 @@
 @media (max-width: 700px) {
   .page-heading.journal-heading {
     margin-bottom: 5px;
-  }
-  .journal-heading .eyebrow,
-  .journal-heading p {
-    display: none;
   }
   .journal-navigation {
     flex-wrap: nowrap;
@@ -343,7 +338,7 @@
     height: 28px;
   }
   .doodle-heading .button {
-    font-size: 10px;
+    font-size: 12px;
   }
   .journal-summary {
     padding: 16px;

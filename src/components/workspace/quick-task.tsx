@@ -71,7 +71,7 @@ export function QuickTask({
         <PenLine size={16} aria-hidden="true" />
         <input
           aria-label="快速添加任务"
-          placeholder="添加一个小小的行动…"
+          placeholder="快速添加，如明天阅读 20 分钟"
           maxLength={200}
           value={input}
           readOnly={submitting}

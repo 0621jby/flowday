@@ -43,7 +43,11 @@ export async function coachSession(
     if (!access.aiEnabled) throw new HttpError(403, "AI 已在个人设置关闭。");
     const state = validateWorkspace(data);
     let growth = null;
-    if (input && state.settings.growth?.shareWithAi) {
+    if (
+      input &&
+      input.mode !== "capture" &&
+      state.settings.growth?.shareWithAi
+    ) {
       const selection = reportWindow(input.choices);
       if (selection.days === 30 && !access.advancedGrowth) {
         throw new HttpError(403, "当前账户不支持 30 天画像。请选择近 7 天。");

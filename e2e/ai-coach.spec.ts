@@ -6,8 +6,10 @@ test("Mock goal breakdown is preview-only until explicit confirmation, then pers
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
   await page
-    .getByRole("button", { name: "AI 拆解新目标", exact: true })
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "目标拆解", exact: true })
     .click();
   await expect(
     page.getByText("Mock 演示 · 未连接真实 AI", { exact: true }),
@@ -133,7 +135,11 @@ test("existing goal decomposition attaches to that goal, and profile stays read-
     .getByRole("navigation", { name: "主导航" })
     .getByRole("button", { name: /^我的一天/ })
     .click();
-  await page.getByRole("button", { name: "查看执行画像", exact: true }).click();
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "执行画像", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "生成建议与预览", exact: true })
     .click();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adviceSchema, type CoachAdvice } from "./schema";
+import { adviceSchema, type CoachAdvice, type CoachInput } from "./schema";
 
 export type ModelUsage = {
   inputTokens: number | null;
@@ -75,6 +75,7 @@ export async function requestAdvice(
   config: Config,
   system: string,
   payload: unknown,
+  history: CoachInput["history"] = [],
 ): Promise<ModelUsage & { advice: CoachAdvice }> {
   const schema = z.toJSONSchema(adviceSchema);
   delete schema.$schema;
@@ -161,6 +162,10 @@ export async function requestAdvice(
                   ? "\n上次输出格式无效。仅输出完整的 JSON 对象，保留全部字段，缩短文字。"
                   : ""),
             },
+            ...history.flatMap(({ question, answer }) => [
+              { role: "user", content: question },
+              { role: "assistant", content: answer },
+            ]),
             { role: "user", content: JSON.stringify(payload) },
           ],
           response_format: format,

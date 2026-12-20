@@ -1,3 +1,5 @@
+import { wholeMinutes } from "./format";
+
 export function derivePlantStage({
   todayDone,
   todayTotal,
@@ -19,4 +21,19 @@ export function derivePlantStage({
   )
     return "resting";
   return "sprout";
+}
+
+export type PlantStage = ReturnType<typeof derivePlantStage>;
+export type PlantDay = Omit<
+  Parameters<typeof derivePlantStage>[0],
+  "todayFocusMinutes"
+> & {
+  recordedSeconds: number;
+};
+
+export function stageForFocus(day: PlantDay, elapsed = 0) {
+  return derivePlantStage({
+    ...day,
+    todayFocusMinutes: wholeMinutes(day.recordedSeconds + elapsed),
+  });
 }

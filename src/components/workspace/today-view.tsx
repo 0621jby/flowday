@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -6,25 +6,17 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
-  Leaf,
   Play,
   Plus,
   Sparkles,
-  Sun,
   Target,
 } from "lucide-react";
-import {
-  localDate,
-  type AppState,
-  type Goal,
-  type Task,
-} from "@/modules/core/model";
+import { type AppState, type Goal, type Task } from "@/modules/core/model";
 import type { loadForDay } from "@/modules/core/growth";
 import type { parseQuickTaskInput } from "@/modules/coach/task-intent";
-import { derivePlantStage } from "@/modules/core/rhythm-plant";
+import type { PlantStage } from "@/modules/core/rhythm-plant";
 import { goalStatus } from "@/modules/core/goals";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
-import { addDays } from "@/modules/planning/calendar";
 import { clockTime } from "@/modules/planning/scheduler";
 import { DailyRhythm } from "./daily-rhythm";
 import { QuickTask } from "./quick-task";
@@ -46,6 +38,7 @@ export function TodayView({
   currentReservation,
   executionLoad,
   focusMinutes,
+  plantStage,
   filter,
   setFilter,
   overdue,
@@ -75,6 +68,7 @@ export function TodayView({
   currentReservation?: AppState["blocks"][number];
   executionLoad: ReturnType<typeof loadForDay>;
   focusMinutes: number;
+  plantStage: PlantStage;
   filter: string;
   setFilter: (filter: string) => void;
   overdue: Task[];
@@ -97,50 +91,24 @@ export function TodayView({
   ) => Promise<boolean>;
 }) {
   const plannedMinutes = executionLoad.requested;
-  const recent7DaysDone = useMemo(() => {
-    const counts = new Map<string, number>(
-      Array.from({ length: 7 }, (_, index) => [addDays(today, -index - 1), 0]),
-    );
-    for (const event of state.events) {
-      if (event.type !== "complete") continue;
-      const date = localDate(new Date(event.at));
-      const count = counts.get(date);
-      if (count !== undefined) counts.set(date, count + 1);
-    }
-    return [...counts.values()];
-  }, [state.events, today]);
-  const plantStage = derivePlantStage({
-    todayDone: doneToday.length,
-    todayTotal: todayTasks.length,
-    todayFocusMinutes: focusMinutes,
-    recent7DaysDone,
-  });
   const fixed = fixedTimesForDay(state, today);
   const filteredTasks = todayTasks.filter(
     (task) => filter === "all" || task.status === filter,
   );
   return (
     <>
-      <section className="page-heading">
+      <section className="page-heading day-heading">
         <div>
           <div className="eyebrow">
-            <Sun size={15} />
             {new Date(now).toLocaleDateString("zh-CN", {
               month: "long",
               day: "numeric",
               weekday: "long",
             })}
           </div>
-          <h1>
-            我的一天<span className="sun-doodle">☀</span>
-          </h1>
+          <h1>我的一天</h1>
         </div>
-        <button
-          className="button secondary"
-          onClick={() => {
-            onPlan();
-          }}
-        >
+        <button className="button secondary" onClick={onPlan}>
           <CalendarDays size={16} />
           规划今天
         </button>
@@ -160,7 +128,7 @@ export function TodayView({
             </div>
             <div className="hero-content">
               <div className="hero-copy">
-                <h2>
+                <h2 title={topTask?.title}>
                   {topTask?.title ??
                     (pendingToday.length > 0
                       ? "今日任务待同步"
@@ -181,7 +149,7 @@ export function TodayView({
                   {topTask && topGoal && (
                     <span>
                       <Target size={14} />
-                      {topGoal?.title}
+                      <span className="hero-goal">{topGoal.title}</span>
                     </span>
                   )}
                 </div>
@@ -217,15 +185,18 @@ export function TodayView({
           </section>
           <section className="panel task-panel">
             <div className="section-heading">
-              <h2>
-                今日任务{" "}
-                <span className="count-badge">{todayTasks.length}</span>
-              </h2>
+              <h2>今日任务</h2>
               <button className="text-button" onClick={() => openNewTask()}>
                 <Plus size={15} />
                 添加任务
               </button>
             </div>
+            <QuickTask
+              state={state}
+              now={now}
+              busy={saving}
+              onAdd={onQuickAdd}
+            />
             {fixed.length > 0 && (
               <ul className="fixed-time-list" aria-label="今日固定日程">
                 {fixed.map((entry) => (
@@ -241,18 +212,21 @@ export function TodayView({
             <div className="tabs">
               <button
                 className={filter === "all" ? "selected" : ""}
+                aria-pressed={filter === "all"}
                 onClick={() => setFilter("all")}
               >
                 全部 <span>{todayTasks.length}</span>
               </button>
               <button
                 className={filter === "todo" ? "selected" : ""}
+                aria-pressed={filter === "todo"}
                 onClick={() => setFilter("todo")}
               >
                 待完成 <span>{pendingToday.length}</span>
               </button>
               <button
                 className={filter === "done" ? "selected" : ""}
+                aria-pressed={filter === "done"}
                 onClick={() => setFilter("done")}
               >
                 已完成 <span>{doneToday.length}</span>
@@ -262,21 +236,14 @@ export function TodayView({
             {filteredTasks.length === 0 && (
               <WorkspaceEmpty
                 title={
-                  filter === "done" ? "每一步，都值得记录" : "这里留着一点空白"
-                }
-                detail={
                   filter === "done"
-                    ? "完成一项任务后，它会出现在这里。"
-                    : "添加一件今天想推进的小事吧。"
+                    ? "还没有已完成的任务"
+                    : filter === "todo" && doneToday.length
+                      ? "今天的任务都已完成"
+                      : "今天还没有任务"
                 }
               />
             )}
-            <QuickTask
-              state={state}
-              now={now}
-              busy={saving}
-              onAdd={onQuickAdd}
-            />
             {overdue.length > 0 && (
               <OverdueTasks
                 key={today}
@@ -287,22 +254,17 @@ export function TodayView({
               />
             )}
           </section>
-          <section className="review-nudge">
-            <span className="review-icon">
-              <BookOpen size={21} />
-            </span>
-            <div>
-              <h3>给今天留一个小结</h3>
-              <p>看见自己的进步，比追赶待办更重要。</p>
-            </div>
-            <button className="text-button" onClick={() => onReview()}>
-              去复盘 <ArrowRight size={16} />
-            </button>
-          </section>
+          <button type="button" className="review-nudge" onClick={onReview}>
+            <BookOpen size={17} />
+            {state.reviews.some((r) => r.date === today)
+              ? "查看今日复盘"
+              : "写今日复盘"}
+            <ArrowRight size={16} />
+          </button>
         </div>
         <aside className="right-column">
           <DailyRhythm
-            capacity={state.settings.capacity}
+            capacity={executionLoad.capacity}
             completed={doneToday.length}
             focusMinutes={focusMinutes}
             plannedMinutes={plannedMinutes}
@@ -314,31 +276,33 @@ export function TodayView({
                 <Sparkles size={18} />
               </span>
               <h2>Flow 教练</h2>
-              <span className="tiny-tag">规则版</span>
             </div>
             <h3>
-              {plannedMinutes > state.settings.capacity
-                ? "今天，试着做少一点。"
-                : "先开始，再慢慢进入状态。"}
+              {executionLoad.over > 0
+                ? "今天的安排有点满"
+                : pendingToday.length
+                  ? "先做一个小步骤"
+                  : doneToday.length
+                    ? "今天的任务都完成了"
+                    : "从一件小事开始"}
             </h3>
             <p>
-              {plannedMinutes > state.settings.capacity
-                ? "你的待办超过了可用时间。挑出真正重要的事，其他的可以晚一点。"
-                : "如果一项任务让你迟迟无法开始，不妨把它变成一个 10 分钟就能做的小行动。"}
+              {executionLoad.over > 0
+                ? `留出缓冲后，建议减少 ${Math.ceil(executionLoad.over)} 分钟的安排。`
+                : pendingToday.length
+                  ? "卡住时，可以先挑一件 10 分钟内能做完的事。"
+                  : doneToday.length
+                    ? "记下今天做得顺利的地方，留给明天参考。"
+                    : "写下今天要做的事，再给它留一段时间。"}
             </p>
             {pendingToday.length > 0 && (
               <footer className="coach-plan-tools">
-                <p>
-                  可用 {executionLoad.available} 分钟 · 待做{" "}
-                  {Math.round(plannedMinutes)} 分钟
+                <p className="coach-load">
+                  <span>可用 {executionLoad.available} 分钟</span>
+                  <span>待做 {Math.round(plannedMinutes)} 分钟</span>
                 </p>
-                {(executionLoad.high > 0 || executionLoad.over > 0) && (
-                  <p>
-                    {executionLoad.high > 0 &&
-                      `高优先级 ${executionLoad.high} 项`}
-                    {executionLoad.high > 0 && executionLoad.over > 0 && " · "}
-                    {executionLoad.over > 0 && "建议留出缓冲"}
-                  </p>
+                {executionLoad.high > 0 && (
+                  <p>高优先级 {executionLoad.high} 项</p>
                 )}
                 <button
                   className="button secondary"
@@ -354,15 +318,21 @@ export function TodayView({
               onClick={() => {
                 if (topTask) {
                   onCoach(topTask);
-                } else openNewTask();
+                } else if (doneToday.length) onReview();
+                else openNewTask();
               }}
             >
-              帮我迈出第一步 <ArrowRight size={16} />
+              {topTask
+                ? "帮我迈出第一步"
+                : doneToday.length
+                  ? "去复盘"
+                  : "添加第一项任务"}{" "}
+              <ArrowRight size={16} />
             </button>
           </section>
           <section className="goal-peek">
             <div className="section-heading">
-              <h2>持续向前</h2>
+              <h2>我的目标</h2>
               <button
                 className="icon-btn"
                 aria-label="查看目标"
@@ -375,7 +345,7 @@ export function TodayView({
               .filter((goal) => goalStatus(goal) === "active")
               .slice(0, 2)
               .map((goal) => {
-                const tasks = state.tasks.filter((t) => t.goalId === goal.id);
+                const tasks = todayTasks.filter((t) => t.goalId === goal.id);
                 const done = tasks.filter((t) => t.status === "done").length;
                 return (
                   <button
@@ -391,7 +361,9 @@ export function TodayView({
                     <div>
                       <strong>{goal.title}</strong>
                       <span>
-                        {done} / {tasks.length} 个行动已完成
+                        {tasks.length
+                          ? `今日行动 ${done} / ${tasks.length}`
+                          : "今天暂无行动"}
                       </span>
                     </div>
                     <ChevronRight size={14} />
@@ -401,11 +373,6 @@ export function TodayView({
           </section>
         </aside>
       </div>
-      <footer className="page-footer">
-        <Leaf size={12} />
-        用自己的节奏，做重要的事。
-        <span>FLOWDAY · YOUR DAY, YOUR PACE</span>
-      </footer>
     </>
   );
 }

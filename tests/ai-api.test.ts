@@ -65,6 +65,104 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("AI API authenticated boundary (Mock only)", () => {
+  it("rejects a weekly report without records before reserving a model call", async () => {
+    const response = await POST(
+      request({
+        input: {
+          ...input,
+          mode: "profile",
+          choices: ["profile-summary"],
+          includeReviews: true,
+          text: "",
+        },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("本次未调用模型");
+    expect(mock.rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "flowday_ai_reserve",
+    );
+  });
+
+  it("only prepares explicitly checked new rows and never calls the workspace writer", async () => {
+    const response = await POST(
+      request({
+        input: {
+          ...input,
+          mode: "capture",
+          text: "发邮件 15分钟\n整理会议纪要 30分钟",
+        },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const { token, proposal } = await response.json();
+    const row = {
+      index: 1,
+      title: "复核纪要",
+      date: proposal.day,
+      minutes: 45,
+      priority: "high",
+    };
+    for (const body of [
+      { token },
+      { token, rows: [] },
+      { token, rows: [row, row] },
+      { token, rows: [{ ...row, taskId: "t1" }] },
+      {
+        token,
+        rows: [row],
+        appointments: [
+          { taskId: "t1", date: proposal.day, start: 615, end: 645 },
+        ],
+      },
+    ])
+      expect((await CONFIRM(request(body))).status).toBe(400);
+    const result = await CONFIRM(request({ token, rows: [row] }));
+    expect(result.status).toBe(200);
+    const { changes } = await result.json();
+    expect(changes).toEqual({
+      tasks: {
+        remove: [],
+        put: [
+          expect.objectContaining({
+            title: "复核纪要",
+            minutes: 45,
+            priority: "high",
+            status: "todo",
+            goalId: null,
+          }),
+        ],
+      },
+    });
+    const calls = mock.rpc.mock.calls.map(([method]) => method);
+    expect(
+      calls.filter((method) => method === "flowday_ai_reserve"),
+    ).toHaveLength(1);
+    expect(calls).not.toContain("flowday_history");
+    expect(calls).not.toContain("flowday_growth_report");
+    expect(calls).not.toContain("flowday_apply_delta");
+  });
+  it("keeps free-form questions read-only even when the text resembles a task command", async () => {
+    const response = await POST(
+      request({
+        input: {
+          ...input,
+          mode: "ask",
+          text: "增加「项目会议」，明天17:00–18:00",
+        },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.hasChanges).toBe(false);
+    expect(data.proposal.taskAction).toBeUndefined();
+    expect(data.impact).toEqual([]);
+    const confirm = await CONFIRM(request({ token: data.token }));
+    expect((await confirm.json()).changes).toEqual({});
+    expect(mock.rpc.mock.calls.map(([method]) => method)).not.toContain(
+      "flowday_apply_delta",
+    );
+  });
   it("compiles precise task instructions from the signed-in workspace without calling a model", async () => {
     const response = await POST(
       request({

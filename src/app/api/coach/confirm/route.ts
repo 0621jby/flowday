@@ -1,6 +1,6 @@
 import { coachFailure, coachSession } from "@/modules/coach/server";
 import { verifyProposal } from "@/modules/coach/signing";
-import { compileProposal } from "@/modules/coach/proposal";
+import { compileProposal, selectCaptureRows } from "@/modules/coach/proposal";
 import { failure, HttpError, json, readJson, sameOrigin } from "@/lib/http";
 import { workspaceDelta } from "@/modules/cloud/delta";
 import { z } from "zod";
@@ -29,12 +29,16 @@ export async function POST(request: Request) {
       token?: unknown;
       state?: unknown;
       appointments?: unknown;
+      rows?: unknown;
     };
     if (typeof body?.token !== "string")
       throw new HttpError(400, "缺少建议确认凭据。");
     const session = await coachSession(request, body.state);
     const proposal = verifyProposal(session.actor, body.token);
-    const preview = compileProposal(session.state, proposal);
+    const preview = compileProposal(
+      session.state,
+      selectCaptureRows(proposal, body.rows),
+    );
     const requested = appointments.safeParse(body.appointments ?? []);
     if (!requested.success)
       throw new HttpError(400, "请填写有效的日历日期、开始和结束时间。");

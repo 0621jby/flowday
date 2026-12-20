@@ -21,7 +21,7 @@ export function DailyRhythm({
     <section className="panel rhythm-panel">
       <div className="section-heading">
         <h2>今天的节奏</h2>
-        <span className="muted-label">一步一步来</span>
+        {taskCount > 0 && <span className="muted-label">{progress}%</span>}
       </div>
       <div className="progress-area">
         <div className="progress-ring">
@@ -33,11 +33,6 @@ export function DailyRhythm({
             </strong>
             <small>任务已完成</small>
           </div>
-        </div>
-        <div className="progress-caption">
-          {progress === 100 && taskCount
-            ? "今天也很棒！"
-            : "每一个开始，都算数。"}
         </div>
       </div>
       <div className="rhythm-stats">
@@ -61,22 +56,17 @@ export function DailyRhythm({
         </div>
       </div>
       <div className="capacity-line">
-        <span>今天的可用时间</span>
+        <span>今日容量</span>
         <strong>{formatDuration(capacity)}</strong>
       </div>
       <div className="capacity-track">
         <span
           style={{
-            width: `${Math.min(100, (plannedMinutes / capacity) * 100)}%`,
+            width: `${capacity ? Math.min(100, (plannedMinutes / capacity) * 100) : 0}%`,
             background: plannedMinutes > capacity ? "#c1814c" : undefined,
           }}
         />
       </div>
-      <p className="capacity-note">
-        {plannedMinutes > capacity
-          ? "任务有些多，试着把一件事留给明天。"
-          : "留一点缓冲，让计划更从容。"}
-      </p>
     </section>
   );
 }

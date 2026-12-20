@@ -5,14 +5,59 @@ import {
   type AmbientSound,
 } from "@/modules/core/ambient-audio";
 import { formatTimer } from "@/modules/core/format";
-import type { Task } from "@/modules/core/model";
+import type { AppState, Task } from "@/modules/core/model";
+import { focusSeconds } from "@/modules/core/execution";
 import { Modal } from "./dialog";
 import { PaperRing } from "./paper-art";
+import { PlantArt } from "./rhythm-plant";
+import { stageForFocus, type PlantDay } from "@/modules/core/rhythm-plant";
+
+type Session = NonNullable<AppState["session"]>;
+
+function useElapsed(session: Session) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!session.running) return;
+    const refresh = () => {
+      if (!document.hidden) tick((value) => value + 1);
+    };
+    const timer = window.setInterval(refresh, 1000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [session.running]);
+  return focusSeconds(session, Date.now());
+}
+
+export function SessionTime({
+  session,
+  day,
+  title,
+}: {
+  session: Session;
+  day: PlantDay;
+  title: string;
+}) {
+  const elapsed = useElapsed(session);
+  const stage = stageForFocus(day, elapsed);
+  return (
+    <>
+      <PlantArt key={stage} stage={stage} className="mini-plant" />
+      <span>{title}</span>
+      <strong>
+        {!session.running && "已暂停 · "}
+        {formatTimer(elapsed)}
+      </strong>
+    </>
+  );
+}
 
 export function FocusZen({
   task,
-  elapsed,
-  running,
+  day,
+  session,
   saving,
   onClose,
   onToggle,
@@ -20,14 +65,16 @@ export function FocusZen({
   onStop,
 }: {
   task: Task;
-  elapsed: number;
-  running: boolean;
+  day: PlantDay;
+  session: Session;
   saving: boolean;
   onClose: () => void;
   onToggle: () => void;
   onComplete: () => void;
   onStop: () => void;
 }) {
+  const { running } = session;
+  const elapsed = useElapsed(session);
   const [warmupStart, setWarmupStart] = useState<number | null>(null);
   const [sound, setSound] = useState<AmbientSound | "off">("off");
   const [level, setLevel] = useState(35);
@@ -71,6 +118,7 @@ export function FocusZen({
     warmupStart === null ? null : Math.max(0, 300 - (elapsed - warmupStart));
   const warmingUp = remaining !== null && remaining > 0;
   const overtime = elapsed >= task.minutes * 60;
+  const stage = stageForFocus(day, elapsed);
   return (
     <Modal title="此刻，只做这一件事" fullscreen onClose={onClose}>
       <div className="focus-zen">
@@ -90,6 +138,7 @@ export function FocusZen({
             }
           />
           <div className="focus-clock">
+            <PlantArt key={stage} stage={stage} className="focus-plant" />
             <span>
               {warmingUp ? "起步剩余" : running ? "正在专注" : "已暂停"}
             </span>

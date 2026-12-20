@@ -1,6 +1,7 @@
 "use client";
 import { TimeInput } from "./time-controls";
 import "./calendar.css";
+import { calendarTasksByDay } from "@/modules/planning/agenda";
 import { MobileCalendar } from "./mobile-calendar";
 import { CalendarCompleted } from "./calendar-completed";
 import { ApplyCalendarDay } from "./apply-calendar-day";
@@ -293,6 +294,13 @@ function DesktopCalendar({
     [projectedTasks],
   );
   const taskById = (id: string) => tasksById.get(id);
+  const monthTasks = useMemo(
+    () =>
+      mode === "month"
+        ? calendarTasksByDay(projectedTasks, state.blocks)
+        : null,
+    [mode, projectedTasks, state.blocks],
+  );
   const blockById = (id: string) => state.blocks.find((b) => b.taskId === id);
   const segment = (id?: string) => state.blocks.find((b) => blockKey(b) === id);
   const available = calendarTaskPool(state, clock, visibleDays);
@@ -730,13 +738,9 @@ function DesktopCalendar({
               </div>
               <div className="month-grid">
                 {days.map(({ date: day, blocks, load, availability }) => {
-                  const booked = new Set(blocks.map((block) => block.taskId));
                   const fixed = fixedTimesForDay(state, day);
-                  const tasks = projectedTasks.filter(
-                    (t) =>
-                      (t.date === day || booked.has(t.id)) &&
-                      !t.execution?.recurrence &&
-                      !t.execution?.abandonedAt,
+                  const tasks = Array.from(
+                    monthTasks?.get(day)?.values() ?? [],
                   );
                   return (
                     <div
@@ -770,7 +774,7 @@ function DesktopCalendar({
                       {tasks.slice(0, 3).map((task) => (
                         <button
                           key={task.id}
-                          className={`month-task ${task.status === "done" ? "completed" : ""}`}
+                          className={`month-task ${task.priority} ${task.status === "done" ? "completed" : ""}`}
                           draggable={
                             isPending(task) && !blockById(task.id)?.locked
                           }
@@ -783,14 +787,15 @@ function DesktopCalendar({
                             )
                           }
                           onDragEnd={clearDrag}
-                          disabled={!isPending(task)}
                           onClick={() =>
-                            selectTask(
-                              task,
-                              day,
-                              undefined,
-                              blocks.find((b) => b.taskId === task.id),
-                            )
+                            !isPending(task)
+                              ? onEditTask(task)
+                              : selectTask(
+                                  task,
+                                  day,
+                                  undefined,
+                                  blocks.find((b) => b.taskId === task.id),
+                                )
                           }
                           title={task.title}
                         >

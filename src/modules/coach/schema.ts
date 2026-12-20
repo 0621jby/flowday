@@ -1,8 +1,15 @@
 import { z } from "zod";
-import { coachGuide } from "./guidance";
+import { coachGuide, coachModes } from "./guidance";
+export const chatContextTurns = 3;
+export const chatAnswerLimit = 2000;
+const chatTurn = z.strictObject({
+  question: z.string().trim().min(1).max(1200),
+  answer: z.string().trim().min(1).max(chatAnswerLimit),
+});
+
 export const coachInputSchema = z
   .object({
-    mode: z.enum(["goal", "help", "plan", "profile"]),
+    mode: z.enum(coachModes),
     text: z.string().trim().max(1200),
     choices: z.array(z.string().min(1).max(40)).max(12).optional(),
     taskId: z.string().max(128).nullable(),
@@ -10,15 +17,29 @@ export const coachInputSchema = z
     timezone: z.string().min(1).max(80),
     allowReplan: z.boolean(),
     includeReviews: z.boolean(),
+    history: z.array(chatTurn).min(1).max(chatContextTurns).optional(),
     latestDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
   })
   .superRefine((input, ctx) => {
+    if (
+      (input.history && input.mode !== "ask") ||
+      ((input.mode === "capture" || input.mode === "ask") &&
+        (input.taskId !== null ||
+          input.goalId !== null ||
+          input.allowReplan ||
+          input.includeReviews ||
+          input.latestDate))
+    ) {
+      ctx.addIssue({ code: "custom", message: "当前模式不支持这些附加条件。" });
+    }
     const choices = input.choices ?? [];
     const groups = coachGuide[input.mode];
     const invalid =
+      (choices.includes("profile-summary") &&
+        choices.includes("profile-month")) ||
       new Set(choices).size !== choices.length ||
       choices.some(
         (id) =>
@@ -121,3 +142,19 @@ export const proposalSchema = z.object({
   taskAction: taskActionSchema.optional(),
 });
 export type CoachProposal = z.infer<typeof proposalSchema>;
+
+// Confirmation can only edit new rows from this preview. Existing task IDs
+// and execution status are never accepted from the editable list.
+export const captureRowsSchema = z
+  .array(
+    z.strictObject({
+      index: z.number().int().min(0).max(5),
+      title: z.string().trim().min(1).max(200),
+      date: z.iso.date(),
+      minutes: z.number().int().min(5).max(240),
+      priority: z.enum(["high", "medium", "low"]),
+    }),
+  )
+  .min(1)
+  .max(6);
+export type CaptureRow = z.infer<typeof captureRowsSchema>[number];

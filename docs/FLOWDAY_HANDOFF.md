@@ -1,8 +1,16 @@
 # FlowDay 项目交接
 
-更新于 2026-12-10。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
+更新于 2026-12-20。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
 
-## 当前状态
+## 12 月 20 日更新
+
+- 桌面从侧栏、手机从底栏小花打开 AI 教练。手机账户菜单可以收起小花，仍可从菜单打开教练。`/try` 保持本地体验。
+- [问教练](../src/components/coach/chat.tsx) 支持连续对话。页面内可查看本次对话，追问时只发送最近三轮作为上下文。「新对话」清空本次对话，刷新后不恢复聊天记录。问答只读。转到「整理清单」后仍需用户主动生成预览、勾选并确认。模型用量和缓存沿用既有接口。
+- [移动日历](../src/components/mobile-calendar.tsx) 点年月展开月历，支持「日程」和「时间轴」。目标卡分别显示每日打卡与里程碑。复盘首次打开后保留草稿。
+- 首页、专注时钟和悬浮计时条共用[盆栽成长进度](../src/modules/core/rhythm-plant.ts)。今天完成首项或累计专注 25 分钟长新叶，全部完成或累计 90 分钟开花。任务保存成功后显示短暂反馈，提前结束专注保留任务。反馈在本地生成，不调用模型。
+- 已通过类型检查、178 项单元与接口测试、生产构建、57 项浏览器测试。重点用例见 [专注与反馈](../e2e/workspace-upgrade.spec.ts)、[教练](../e2e/coach-workbench.spec.ts) 和 [日程与打卡](../e2e/day-agenda.spec.ts)。AI 验证使用本地模拟服务，未调用付费模型。发布版本以正式站 `/api/health` 的 `release` 为准。
+
+## 12 月 10 日交接记录
 
 - 正式站点在阿里云 ECS，用户登录与工作区数据由 Supabase 提供。日历更新前的发布基线为 `b34453a`，当时 AI 配置探测报告 DeepSeek 就绪。当前部署版本以健康接口的 `release` 为准。 [正式入口](https://flowday.jianghushinian.com/) · [健康接口](https://flowday.jianghushinian.com/api/health)
 - 旧 IP 的 HTTPS 入口跳转正式域名。根域和 www 的 HTTP 入口实测返回 410，太阳系站点已退役。生产路由和续签见 [部署说明](19-aliyun-deploy.md)。
@@ -14,7 +22,8 @@
 | 需要做什么 | 从哪里开始 |
 | --- | --- |
 | 理解整个项目 | [技术学习手册](FLOWDAY_CODE_LEARNING_GUIDE.md) |
-| 查看本轮改动、测试和剩余技术债 | [重构与验收报告](FLOWDAY_REFACTOR_REPORT.md) |
+| 查看此前重构和验收记录 | [重构与验收报告](FLOWDAY_REFACTOR_REPORT.md) |
+| 调整教练与模型输入 | [教练界面](../src/components/ai-coach.tsx)、[会话状态](../src/components/coach/use-coach.ts)、[模型请求](../src/modules/coach/provider.ts)、[预览校验](../src/modules/coach/proposal.ts) |
 | 修改日历 | [桌面日历](../src/components/planning-calendar.tsx)、[移动日历](../src/components/mobile-calendar.tsx)、[样式](../src/components/calendar.css)、[排程规则](../src/modules/planning/calendar.ts) |
 | 维护保存、同步和冲突 | [工作区状态](../src/modules/core/use-workspace.ts)、[增量协议](../src/modules/cloud/delta.ts)、[工作区 API](../src/app/api/workspace/route.ts) |
 | 本地运行 | 项目根目录执行 `npm ci` 和 `npm run dev`，打开 [本地站点](http://127.0.0.1:3100/) |

@@ -93,6 +93,16 @@ export async function POST(request: Request) {
         context,
         session.client ? session.growth : context.growth,
       );
+    if (
+      input.choices?.includes("profile-summary") &&
+      !context.growth &&
+      input.text.length < 2 &&
+      !context.reviews.length
+    )
+      throw new HttpError(
+        400,
+        "没有可用于周报的近 7 天记录。请补充本周进展后重试，本次未调用模型。",
+      );
     const provider = createProvider();
     while (JSON.stringify(context).length > 14000 && context.tasks.length > 1)
       context.tasks.pop();

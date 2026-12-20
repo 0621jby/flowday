@@ -136,7 +136,7 @@ test("goals and calendar reservations save, resize and undo through the async pe
     .getByRole("button", { name: "我的目标", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: /种下一个新目标/ }).click();
+  await page.getByRole("button", { name: "新建目标", exact: true }).click();
   await page.getByLabel("你想实现什么？").fill("V1.1 测试目标");
   await page.getByRole("button", { name: "创建目标", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -7,14 +7,17 @@ import {
   goalStatusLabels,
   type GoalProgress,
 } from "@/modules/core/goals";
-import type { AppState, Goal } from "@/modules/core/model";
-import { withOccurrences } from "@/modules/core/recurrence";
+import type { AppState, Goal, Task } from "@/modules/core/model";
+import { InkCheck } from "./paper-art";
 
 const noMilestones: GoalProgress = { completed: 0, total: 0 };
 
 export function GoalsView({
   state,
   today,
+  todayTasks,
+  onCheck,
+  pendingTaskIds,
   account,
   onCreate,
   onOpen,
@@ -24,6 +27,9 @@ export function GoalsView({
 }: {
   state: AppState;
   today: string;
+  todayTasks: Task[];
+  onCheck: (task: Task) => void;
+  pendingTaskIds: Set<string>;
   account?: Account;
   onCreate: () => void;
   onOpen: (goal: Goal) => void;
@@ -35,12 +41,8 @@ export function GoalsView({
     () => goalMilestones(state.tasks),
     [state.tasks],
   );
-  const todayRepeats = useMemo(
-    () =>
-      withOccurrences(state, [today], today).tasks.filter(
-        (task) => task.execution?.occurrence && task.date === today,
-      ),
-    [state, today],
+  const todayRepeats = todayTasks.filter(
+    (task) => task.execution?.occurrence && task.date === today,
   );
   const [remoteProgress, setRemoteProgress] =
     useState<Record<string, GoalProgress>>();
@@ -80,6 +82,7 @@ export function GoalsView({
       status === "active"
         ? todayRepeats.filter((task) => task.goalId === goal.id)
         : [];
+    const checked = repeats.filter((task) => task.status === "done").length;
     return (
       <article className="panel goal-card" key={goal.id}>
         <button
@@ -87,46 +90,44 @@ export function GoalsView({
           aria-label={`查看目标 ${goal.title}`}
           onClick={() => onOpen(goal)}
         >
-          <span className={`goal-icon ${goal.color}`}>
-            <Target size={23} />
-          </span>
-          <ArrowUpRight className="goal-arrow" size={19} />
-          <h2>{goal.title}</h2>
-          <p>{goalStatusLabels[status]}</p>
-          {goal.description && <p>{goal.description}</p>}
-          {(repeats.length > 0 || !!counts?.habitDays) && (
-            <p>
-              {repeats.length > 0 &&
-                `今日打卡 ${repeats.filter((task) => task.status === "done").length} / ${repeats.length}`}
-              {repeats.length > 0 && !!counts?.habitDays && " · "}
-              {!!counts?.habitDays && `累计打卡 ${counts.habitDays} 天`}
-            </p>
-          )}
-          <div className="goal-meta">
-            <span>里程碑</span>
-            <strong>
-              {counts ? `${counts.completed} / ${counts.total}` : "—"}
-            </strong>
-          </div>
-          <div className="capacity-track goal-ink-track" aria-hidden="true">
-            <span
-              style={{
-                width: `${counts?.total ? (counts.completed / counts.total) * 100 : 0}%`,
-              }}
-            >
-              {!!counts?.completed && (
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path
-                    d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              )}
+          <div className="goal-title">
+            <span className={`goal-icon ${goal.color}`}>
+              <Target size={23} />
             </span>
+            <h2>{goal.title}</h2>
+            <span className="goal-status">{goalStatusLabels[status]}</span>
+            <ArrowUpRight className="goal-arrow" size={17} />
           </div>
+          {goal.description && <p>{goal.description}</p>}
+          {(!counts || counts.total > 0) && (
+            <>
+              <div className="goal-meta">
+                <span>里程碑</span>
+                <strong>
+                  {counts ? `${counts.completed} / ${counts.total}` : "—"}
+                </strong>
+              </div>
+              <div className="capacity-track goal-ink-track" aria-hidden="true">
+                <span
+                  style={{
+                    width: `${counts?.total ? (counts.completed / counts.total) * 100 : 0}%`,
+                  }}
+                >
+                  {!!counts?.completed && (
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                      <path
+                        d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  )}
+                </span>
+              </div>
+            </>
+          )}
           {goal.targetDate && (
             <small>
               {due
@@ -138,6 +139,40 @@ export function GoalsView({
             </small>
           )}
         </button>
+        {(repeats.length > 0 || !!counts?.habitDays) && (
+          <div className="goal-checkins">
+            <div className="checkin-summary">
+              {repeats.length > 0 && (
+                <strong>
+                  今日打卡 {checked} / {repeats.length}
+                </strong>
+              )}
+              {!!counts?.habitDays && (
+                <span>累计打卡 {counts.habitDays} 天</span>
+              )}
+            </div>
+            {repeats.map((task) => (
+              <button
+                key={task.id}
+                type="button"
+                className="goal-checkin"
+                disabled={
+                  pendingTaskIds.has(task.id) ||
+                  pendingTaskIds.has(task.execution!.occurrence!.seriesId)
+                }
+                aria-label={`${task.status === "done" ? "撤销打卡" : "打卡"} ${task.title}`}
+                aria-pressed={task.status === "done"}
+                onClick={() => onCheck(task)}
+              >
+                <span>{task.title}</span>
+                <small>{task.minutes} 分钟</small>
+                <span className="checkin-mark" aria-hidden="true">
+                  {task.status === "done" && <InkCheck />}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="goal-card-actions">
           <button
             className="text-button"
@@ -158,9 +193,10 @@ export function GoalsView({
               <button
                 type="button"
                 className="text-button"
+                aria-label="添加每日行动"
                 onClick={() => onAdd(goal, true)}
               >
-                添加每日行动
+                <Plus size={14} /> 每日行动
               </button>
               {onCoach && (
                 <button
@@ -198,9 +234,12 @@ export function GoalsView({
       )}
       <div className="goals-grid">
         {active.map(card)}
-        <button className="new-goal" onClick={onCreate}>
-          <Plus size={26} /> <strong>种下一个新目标</strong>
-        </button>
+        {!active.length && (
+          <div className="empty panel">
+            <Target size={26} />
+            <p>暂无进行中的目标</p>
+          </div>
+        )}
       </div>
       {closed.length > 0 && (
         <details className="closed-goals">

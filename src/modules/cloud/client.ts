@@ -28,7 +28,7 @@ export function cloudSessionExpired(accountId?: string) {
   return !!accountId && expiredAccounts.has(accountId);
 }
 
-async function readResponse(
+export async function readResponse(
   account: Account,
   response: Response,
   fallback: string,

@@ -5,8 +5,10 @@ test("guided choices and free text stay with their modes and reach the server to
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
+  await page.getByRole("button", { name: "AI 教练", exact: true }).click();
   await page
-    .getByRole("button", { name: "AI 拆解新目标", exact: true })
+    .getByRole("dialog", { name: "AI 执行教练" })
+    .getByRole("button", { name: "目标拆解", exact: true })
     .click();
   const panel = page.getByRole("region", { name: "AI 执行教练" });
   const choice = (name: string) =>

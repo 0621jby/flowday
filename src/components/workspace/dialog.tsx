@@ -1,18 +1,21 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { CoachFlower } from "./coach-flower";
 
 export function Modal({
   title,
   onClose,
   children,
   fullscreen = false,
+  coach = false,
   portal = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   fullscreen?: boolean;
+  coach?: boolean;
   portal?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -28,7 +31,7 @@ export function Modal({
       if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab") {
         const elements = ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),input,select,textarea,[tabindex="0"]',
+          'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]',
         );
         const visible = Array.from(elements ?? []).filter(
           (el) => el.getClientRects().length > 0,
@@ -57,7 +60,11 @@ export function Modal({
   const content = (
     <div
       className={
-        fullscreen ? "modal-backdrop fullscreen-backdrop" : "modal-backdrop"
+        fullscreen
+          ? "modal-backdrop fullscreen-backdrop"
+          : coach
+            ? "modal-backdrop coach-backdrop"
+            : "modal-backdrop"
       }
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -73,7 +80,10 @@ export function Modal({
         ref={ref}
       >
         <header>
-          <h2>{title}</h2>
+          <h2>
+            {coach && <CoachFlower />}
+            {title}
+          </h2>
           <button className="icon-btn" onClick={onClose} aria-label="关闭">
             <X size={20} />
           </button>

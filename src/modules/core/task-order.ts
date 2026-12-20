@@ -43,6 +43,39 @@ export function currentTask(
   };
 }
 
+export const priorityLabel = {
+  high: "高优先级",
+  medium: "中优先级",
+  low: "低优先级",
+};
+
+/** Add headings without moving tasks out of the user's chosen sort order. */
+export function taskGroups(
+  ordered: readonly Task[],
+  order: TaskOrder,
+  today: string,
+) {
+  const groups: { label: string; tasks: Task[] }[] = [];
+  for (const task of ordered) {
+    const date = nextDate(task);
+    const label =
+      task.status === "done"
+        ? "已完成"
+        : order === "priority"
+          ? priorityLabel[task.priority]
+          : date === "9999-12-31"
+            ? "未安排日期"
+            : date < today
+              ? "此前计划"
+              : date === today
+                ? "今天"
+                : "接下来";
+    if (groups.at(-1)?.label !== label) groups.push({ label, tasks: [] });
+    groups.at(-1)!.tasks.push(task);
+  }
+  return groups;
+}
+
 export function selectTodayTasks(
   tasks: readonly Task[],
   blocks: AppState["blocks"],

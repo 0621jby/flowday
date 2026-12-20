@@ -4,7 +4,9 @@ import {
   orderTasks,
   selectOverdueTasks,
   selectTodayTasks,
+  taskGroups,
 } from "../src/modules/core/task-order";
+import { calendarTasksByDay } from "../src/modules/planning/agenda";
 
 function task(
   id: string,
@@ -15,6 +17,69 @@ function task(
 }
 
 describe("task list priority order", () => {
+  it("groups time or priority without changing the selected ordering", () => {
+    const today = "2026-12-19";
+    const tasks = [
+      {
+        ...task("due", "low"),
+        date: "2026-12-22",
+        execution: { dueDate: "2026-12-18" },
+      },
+      { ...task("today", "medium"), date: today },
+      { ...task("next", "high"), date: "2026-12-21" },
+      { ...task("none", "medium"), date: "" },
+      { ...task("finished", "high", "done"), date: today },
+    ];
+    for (const order of ["time", "priority"] as const) {
+      const sorted = orderTasks(tasks, order);
+      const groups = taskGroups(sorted, order, today);
+      expect(groups.map((g) => g.label)).toEqual(
+        order === "time"
+          ? ["此前计划", "今天", "接下来", "未安排日期", "已完成"]
+          : ["高优先级", "中优先级", "低优先级", "已完成"],
+      );
+      expect(groups.flatMap((g) => g.tasks)).toEqual(sorted);
+    }
+  });
+  it("counts a split appointment once per day and assigns completions to their actual day", () => {
+    const date = "2026-12-19";
+    const days = calendarTasksByDay(
+      [
+        { ...task("split", "high"), date },
+        {
+          ...task("earlier", "low", "done"),
+          date,
+          completedAt: new Date("2026-12-18T12:00:00").toISOString(),
+        },
+        {
+          ...task("skip", "high"),
+          date,
+          execution: { abandonedAt: "2026-12-19T00:00:00Z" },
+        },
+        {
+          ...task("series", "medium"),
+          date,
+          execution: {
+            recurrence: { frequency: "daily", interval: 1, seriesId: "series" },
+          },
+        },
+      ],
+      [
+        { taskId: "split", id: "first", date, start: 600, end: 610 },
+        { taskId: "split", id: "second", date, start: 615, end: 630 },
+        {
+          taskId: "split",
+          id: "tomorrow",
+          date: "2026-12-20",
+          start: 615,
+          end: 630,
+        },
+      ],
+    );
+    expect([...days.get(date)!.keys()]).toEqual(["split"]);
+    expect([...days.get("2026-12-18")!.keys()]).toEqual(["earlier"]);
+    expect([...days.get("2026-12-20")!.keys()]).toEqual(["split"]);
+  });
   it("puts a newly added high-priority task above lower priorities and all completed tasks", () => {
     const tasks = [
       task("low", "low"),

@@ -274,15 +274,7 @@ export function ReviewJournal({
   return (
     <>
       <section className="page-heading journal-heading">
-        <div>
-          <div className="eyebrow">停一停，也是一种前进</div>
-          <h1>
-            {date === today
-              ? "今天，有哪些值得记住？"
-              : "回到那一天，看看自己的足迹"}
-          </h1>
-          <p>文字、心情或一幅小画。选择适合你的表达方式。</p>
-        </div>
+        <h1>每日复盘</h1>
       </section>
       <div
         className="journal-navigation"
@@ -391,8 +383,7 @@ export function ReviewJournal({
         )}
       <div className="review-layout">
         <section className="panel review-form">
-          <h2>{date === today ? "给今天一个温柔的回顾" : `${date} 的回顾`}</h2>
-          <p className="muted">这一天的感受如何？</p>
+          <h2>{date === today ? "今天感觉如何？" : "那天感觉如何？"}</h2>
           <div className="mood-picker">
             {moods.map((item, i) => (
               <button
@@ -414,7 +405,7 @@ export function ReviewJournal({
               value={text}
               disabled={loading}
               onChange={(e) => setText(e.target.value)}
-              placeholder="可以写进展、困难，也可以只画下此刻的感受…"
+              placeholder="哪件事有进展？有什么想换个做法？"
             />
           </label>
           <DoodlePad
@@ -424,14 +415,14 @@ export function ReviewJournal({
           />
           <p className="journal-storage">
             {cloud
-              ? "历史复盘会保存在当前账户，可按日期回看和编辑。建议定期在设置中导出备份。"
-              : "历史复盘不会因日期变化自动删除。当前仅保存在此浏览器；清除浏览器数据会丢失，请定期在设置中导出。"}
+              ? "复盘保存在当前账户，可在设置中导出备份。"
+              : "复盘仅保存在此浏览器。清除浏览器数据前，请先在设置中导出备份。"}
           </p>
         </section>
         <aside>
           <section className="panel journal-summary">
             <BookOpen size={22} />
-            <h2>这一天留下的足迹</h2>
+            <h2>{date === today ? "今日足迹" : "当日足迹"}</h2>
             <p>
               完成记录 <strong>{stats?.completed ?? "—"}</strong> 次
             </p>

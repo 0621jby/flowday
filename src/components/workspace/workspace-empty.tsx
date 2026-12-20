@@ -7,14 +7,14 @@ export function WorkspaceEmpty({
   action,
 }: {
   title: string;
-  detail: string;
+  detail?: string;
   action?: ReactNode;
 }) {
   return (
     <div className="empty">
       <EmptySketch />
       <h3>{title}</h3>
-      <p>{detail}</p>
+      {detail && <p>{detail}</p>}
       {action}
     </div>
   );
