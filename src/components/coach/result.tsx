@@ -80,7 +80,10 @@ export function Result({
                   state={state}
                   proposal={proposal}
                   rows={rows}
-                  onChange={(rows) => onEdit({ ...result, rows })}
+                  appointments={appointments}
+                  onChange={(rows, appointments) =>
+                    onEdit({ ...result, rows, appointments })
+                  }
                 />
               ) : (
                 <>
@@ -122,8 +125,8 @@ export function Result({
       {preview.hasChanges && (
         <div className="ai-confirm">
           <small>
-            {mode === "capture"
-              ? "只新增勾选的待办，不预约时段。"
+            {mode === "goal" || mode === "capture"
+              ? `确认后加入日历 ${Object.keys(appointments).length} 项。`
               : "确认后保存以上改动。"}
             方案 10 分钟内有效。
           </small>

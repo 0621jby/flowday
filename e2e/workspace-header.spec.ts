@@ -45,6 +45,8 @@ test("mobile header opens insights, settings and feedback, and today's focus fol
   await expect(focus.getByRole("heading")).toHaveText("高优先级待办");
 
   const coach = page.locator(".coach-card");
+  await expect(coach.getByRole("heading", { name: "今日排程" })).toBeVisible();
+  await expect(coach).not.toContainText("帮我迈出第一步");
   const adaptive = coach.getByRole("button", {
     name: "自适应排程",
     exact: true,

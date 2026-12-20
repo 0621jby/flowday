@@ -123,7 +123,10 @@ test("整理清单仅保存选中的编辑结果，跳过重复项，切换工�
   await expect(rows.nth(0).getByRole("checkbox")).not.toBeChecked();
   await expect(rows.nth(0)).toContainText("同一天已有同名任务");
   await expect(rows.nth(1).getByLabel("分钟")).toHaveValue("20");
-  await rows.nth(2).getByRole("checkbox").uncheck();
+  await rows
+    .nth(2)
+    .getByRole("checkbox", { name: /加入任务/ })
+    .uncheck();
   const chosen = rows.nth(1);
   const date = addDays(localDate(), 3);
   await chosen.getByLabel("任务名称").fill("取合同原件");
@@ -133,6 +136,9 @@ test("整理清单仅保存选中的编辑结果，跳过重复项，切换工�
   const confirm = panel.getByRole("button", { name: "添加 1 项任务" });
   await expect(confirm).toBeDisabled();
   await chosen.getByLabel("分钟").fill("35");
+  await expect(chosen.getByLabel("加入日历")).toBeChecked();
+  await chosen.getByLabel("开始时间").fill("10:10");
+  await chosen.getByLabel("结束时间").fill("10:45");
   await panel.getByRole("button", { name: "目标拆解" }).click();
   await page.keyboard.press("Escape");
   await expect(launch(page)).toBeFocused();
@@ -157,7 +163,15 @@ test("整理清单仅保存选中的编辑结果，跳过重复项，切换工�
     minutes: 35,
     priority: "high",
   });
-  expect(after.blocks).toEqual(before.blocks);
+  expect(after.blocks).toEqual([
+    ...before.blocks,
+    expect.objectContaining({
+      taskId: after.tasks.at(-1)!.id,
+      date,
+      start: 610,
+      end: 645,
+    }),
+  ]);
   expect(questions).toHaveLength(1);
   expect(questions[0]).toMatchObject({
     mode: "capture",
@@ -219,7 +233,7 @@ test("聊天输入框不随消息滚走，中文选字和换行不发送，追�
   expect(questions[5].history).toBeUndefined();
 });
 
-test("长回复从首行开始，能回到底部查看用量和数据范围", async ({ page }) => {
+test("长回复能回到底部，保留数据范围并隐藏模型和费用", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 });
   await page.route("**/api/coach", async (route) => {
     // Use a local mock response and exercise the connected UI without a model call.
@@ -251,7 +265,10 @@ test("长回复从首行开始，能回到底部查看用量和数据范围", as
   expect(y).toBeGreaterThanOrEqual(0);
   expect(y).toBeLessThan(24);
   await panel.getByRole("button", { name: "回到最新消息" }).click();
-  await expect(panel.getByText("模型用量与费用")).toBeInViewport();
+  await expect(panel.getByText(/模型用量与费用|测试模型/)).toHaveCount(0);
+  await expect(
+    reply.getByRole("button", { name: "复制建议" }),
+  ).toBeInViewport();
   await expect(input).toBeInViewport();
 });
 

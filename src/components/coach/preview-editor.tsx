@@ -8,22 +8,135 @@ import {
   type EditableRow,
 } from "@/modules/coach/preview";
 
+type CalendarProps = {
+  state: AppState;
+  proposal: CoachProposal;
+  appointments: Appointments;
+  onChange: (next: Appointments) => void;
+};
+
+function CalendarChoice({
+  state,
+  proposal,
+  appointments,
+  onChange,
+  id,
+  date,
+  minutes,
+  recurring = false,
+}: CalendarProps & {
+  id: string;
+  date: string;
+  minutes: number;
+  recurring?: boolean;
+}) {
+  const draft = appointments[id];
+  const capture = proposal.input.mode === "capture";
+  return (
+    <>
+      <label className="ai-check">
+        <input
+          type="checkbox"
+          checked={!!draft}
+          disabled={!date || minutes < 5 || minutes > 240}
+          onChange={(event) => {
+            const next = { ...appointments };
+            if (event.target.checked)
+              next[id] = suggestAppointment(state, date, minutes, appointments);
+            else delete next[id];
+            onChange(next);
+          }}
+        />
+        {recurring ? "加入日历（仅所选日期）" : "加入日历"}
+      </label>
+      {draft ? (
+        <div
+          className={
+            capture
+              ? "capture-fields capture-times"
+              : "capture-fields appointment-fields"
+          }
+        >
+          {(
+            [
+              ["date", "日期"],
+              ["start", "开始时间"],
+              ["end", "结束时间"],
+            ] as const
+          ).map(([field, label]) =>
+            capture && field === "date" ? null : (
+              <label key={field}>
+                {label}
+                <input
+                  type={field === "date" ? "date" : "time"}
+                  value={draft[field]}
+                  required
+                  min={
+                    field === "date"
+                      ? recurring
+                        ? date
+                        : proposal.day
+                      : undefined
+                  }
+                  max={field === "date" ? proposal.input.latestDate : undefined}
+                  onChange={(event) =>
+                    onChange({
+                      ...appointments,
+                      [id]: { ...draft, [field]: event.target.value },
+                    })
+                  }
+                />
+              </label>
+            ),
+          )}
+        </div>
+      ) : (
+        <small>仅加入待办，时间待安排</small>
+      )}
+    </>
+  );
+}
+
 export function CaptureEditor({
   state,
   proposal,
   rows,
+  appointments,
   onChange,
 }: {
   state: AppState;
   proposal: CoachProposal;
   rows: EditableRow[];
-  onChange: (rows: EditableRow[]) => void;
+  appointments: Appointments;
+  onChange: (rows: EditableRow[], appointments: Appointments) => void;
 }) {
   const duplicates = duplicateRows(state, rows, proposal.day);
-  const update = (index: number, patch: Partial<EditableRow>) =>
-    onChange(
-      rows.map((row) => (row.index === index ? { ...row, ...patch } : row)),
+  const update = (index: number, patch: Partial<EditableRow>) => {
+    const updated = rows.map((row) =>
+      row.index === index ? { ...row, ...patch } : row,
     );
+    const next = { ...appointments };
+    const id = `ai-${proposal.id}-${index}`;
+    const row = updated[index];
+    if (!row.selected) delete next[id];
+    else if (
+      patch.selected ||
+      (next[id] && ("date" in patch || "minutes" in patch))
+    ) {
+      delete next[id];
+      const valid =
+        row.date &&
+        Number.isInteger(row.minutes) &&
+        row.minutes >= 5 &&
+        row.minutes <= 240;
+      const slot = valid
+        ? suggestAppointment(state, row.date, row.minutes, next)
+        : undefined;
+      if (slot?.start || !patch.selected)
+        next[id] = slot ?? { date: row.date, start: "", end: "" };
+    }
+    onChange(updated, next);
+  };
   return (
     <div className="capture-editor">
       {rows.map(({ index, title, date, minutes, priority, selected }) => (
@@ -94,6 +207,17 @@ export function CaptureEditor({
               </select>
             </label>
           </div>
+          {selected && (
+            <CalendarChoice
+              state={state}
+              proposal={proposal}
+              appointments={appointments}
+              onChange={(next) => onChange(rows, next)}
+              date={date}
+              minutes={minutes}
+              id={`ai-${proposal.id}-${index}`}
+            />
+          )}
           {duplicates[index] && (
             <small role="status">
               同一天已有同名任务{selected ? "，确认后会再添加一项" : ""}。
@@ -110,12 +234,7 @@ export function GoalStages({
   proposal,
   appointments,
   onChange,
-}: {
-  state: AppState;
-  proposal: CoachProposal;
-  appointments: Appointments;
-  onChange: (next: Appointments) => void;
-}) {
+}: CalendarProps) {
   return proposal.advice.stages.map((stage, i) => (
     <section className="ai-stage" key={i}>
       <h4>
@@ -137,63 +256,16 @@ export function GoalStages({
                 预计 {task.minutes} 分钟
               </small>
               {task.notes && <p>{task.notes}</p>}
-              <label className="ai-check">
-                <input
-                  type="checkbox"
-                  checked={!!draft}
-                  onChange={(event) => {
-                    const next = { ...appointments };
-                    if (event.target.checked)
-                      next[id] = suggestAppointment(
-                        state,
-                        date,
-                        task.minutes,
-                        appointments,
-                      );
-                    else delete next[id];
-                    onChange(next);
-                  }}
-                />
-                加入日历
-              </label>
-              {draft && (
-                <div className="capture-fields appointment-fields">
-                  {(
-                    [
-                      ["date", "日期"],
-                      ["start", "开始时间"],
-                      ["end", "结束时间"],
-                    ] as const
-                  ).map(([field, label]) => (
-                    <label key={field}>
-                      {label}
-                      <input
-                        type={field === "date" ? "date" : "time"}
-                        value={draft[field]}
-                        required
-                        min={
-                          field === "date"
-                            ? task.recurrence
-                              ? date
-                              : proposal.day
-                            : undefined
-                        }
-                        max={
-                          field === "date"
-                            ? proposal.input.latestDate
-                            : undefined
-                        }
-                        onChange={(event) =>
-                          onChange({
-                            ...appointments,
-                            [id]: { ...draft, [field]: event.target.value },
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
+              <CalendarChoice
+                state={state}
+                proposal={proposal}
+                appointments={appointments}
+                onChange={onChange}
+                id={id}
+                date={date}
+                minutes={task.minutes}
+                recurring={!!task.recurrence}
+              />
             </li>
           );
         })}

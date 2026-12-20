@@ -29,23 +29,6 @@ export function adviceText(advice: CoachAdvice) {
   ].join("\n\n");
 }
 
-function Usage({ preview }: { preview: Preview }) {
-  if (preview.mode === "mock" || preview.mode === "rules") return null;
-  return (
-    <details>
-      <summary>模型用量与费用</summary>
-      <small>
-        {preview.cached && "复用已有建议 · "}输入{" "}
-        {preview.usage.inputTokens ?? "未知"} / 输出{" "}
-        {preview.usage.outputTokens ?? "未知"} Token · 估计费用{" "}
-        {preview.usage.estimatedCostUsd === null
-          ? "未配置单价或服务未返回用量"
-          : `$${preview.usage.estimatedCostUsd.toFixed(6)}`}
-      </small>
-    </details>
-  );
-}
-
 export function Advice({
   preview,
   onTransfer,
@@ -139,7 +122,6 @@ export function Advice({
           </ul>
         </details>
       )}
-      <Usage preview={preview} />
     </div>
   );
 }

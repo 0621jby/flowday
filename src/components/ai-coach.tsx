@@ -253,15 +253,15 @@ export function AiCoachPanel(
       )}
       <div className="ai-body" ref={body}>
         <div className="ai-coach-heading">
-          <span>
-            {!status
-              ? "正在检查服务…"
-              : status.mode === "mock"
-                ? "Mock 演示 · 未连接真实 AI"
-                : status.ready
-                  ? `模型：${status.model}`
+          {(!status?.ready || status.mode === "mock") && (
+            <span>
+              {!status
+                ? "正在检查服务…"
+                : status.mode === "mock"
+                  ? "Mock 演示 · 未连接真实 AI"
                   : "AI 未配置或不可用"}
-          </span>
+            </span>
+          )}
           {status && !status.ready && (
             <button type="button" className="text-button" onClick={retry}>
               重新连接
@@ -334,6 +334,15 @@ export function AiCoachPanel(
               >
                 <Check size={18} />
                 <p>建议已确认并保存，可回到任务或计划中查看。</p>
+                {onVisit && (mode === "goal" || capturing) && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onVisit("plan")}
+                  >
+                    查看日历 <ArrowRight size={14} />
+                  </button>
+                )}
                 {onVisit && (
                   <button
                     type="button"

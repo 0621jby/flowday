@@ -31,6 +31,12 @@ test("Mock goal breakdown is preview-only until explicit confirmation, then pers
   );
   expect(unconfirmed).toEqual(before);
   const stage = page.locator(".ai-stage").first();
+  const slots = page
+    .locator(".ai-stage")
+    .getByRole("checkbox", { name: "加入日历" });
+  await expect(slots.nth(1)).toBeChecked();
+  await expect(slots.nth(2)).toBeChecked();
+  await slots.nth(2).uncheck();
   await stage.getByRole("checkbox", { name: "加入日历" }).first().check();
   const appointmentDate = addDays(localDate(), 2);
   await stage.getByLabel("日期", { exact: true }).fill(appointmentDate);
@@ -53,9 +59,21 @@ test("Mock goal breakdown is preview-only until explicit confirmation, then pers
   );
   expect(after.goals.length).toBe(before.goals.length + 1);
   expect(after.tasks.length).toBe(before.tasks.length + 3);
-  expect(after.blocks).toEqual([
-    expect.objectContaining({ date: appointmentDate, start: 615, end: 645 }),
-  ]);
+  expect(after.blocks).toHaveLength(2);
+  expect(after.blocks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        taskId: after.tasks.at(-3).id,
+        date: appointmentDate,
+        start: 615,
+        end: 645,
+      }),
+      expect.objectContaining({
+        taskId: after.tasks.at(-2).id,
+        date: addDays(localDate(), 1),
+      }),
+    ]),
+  );
 });
 
 test("task details offer contextual help, retain rule fallback, and preserve original task", async ({

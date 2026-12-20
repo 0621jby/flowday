@@ -6,6 +6,78 @@ import { fixedTimesForDay } from "../planning/fixed-times";
 import { clockTime } from "../planning/scheduler";
 import type { CaptureRow, CoachProposal } from "./schema";
 
+// Preview IDs are stable while editing. The server numbers only the rows
+// actually selected when compiling a capture.
+export function calendarDrafts(
+  state: AppState,
+  proposal: CoachProposal,
+  rows: EditableRow[],
+  now = new Date(),
+) {
+  const drafts: Appointments = {};
+  const tasks =
+    proposal.input.mode === "goal"
+      ? proposal.advice.stages
+          .flatMap((s) => s.tasks)
+          .map((task, index) => ({
+            ...task,
+            index,
+            date: addDays(proposal.day, task.dayOffset),
+          }))
+      : rows
+          .filter((row) => row.selected)
+          .map((row) => ({
+            ...row,
+            notes: proposal.advice.steps[row.index].notes,
+          }));
+  for (const task of tasks) {
+    const id = `ai-${proposal.id}-${task.index}`;
+    const { date, minutes } = task;
+    if (proposal.input.latestDate && date > proposal.input.latestDate) continue;
+    const requestedTime = (task.title + " " + task.notes).match(
+      /\b([01]?\d|2[0-3])[:：]([0-5]\d)\b/,
+    );
+    if (requestedTime) {
+      const start = Number(requestedTime[1]) * 60 + Number(requestedTime[2]);
+      if (start + minutes >= 1440) continue;
+      const slot = {
+        date,
+        start: clockTime(start),
+        end: clockTime(start + minutes),
+      };
+      if (
+        !appointmentProblem(
+          state,
+          { ...drafts, [id]: slot },
+          proposal.input.latestDate,
+          now,
+        )
+      )
+        drafts[id] = slot;
+    } else {
+      const slot = suggestAppointment(state, date, minutes, drafts, now);
+      if (slot.start) drafts[id] = slot;
+    }
+  }
+  return drafts;
+}
+
+export function confirmedAppointments(
+  proposal: CoachProposal,
+  rows: EditableRow[],
+  drafts: Appointments,
+) {
+  if (proposal.input.mode !== "capture") return appointmentList(drafts);
+  const selected: Appointments = {};
+  rows
+    .filter((row) => row.selected)
+    .forEach((row, i) => {
+      const slot = drafts[`ai-${proposal.id}-${row.index}`];
+      if (slot) selected[`ai-${proposal.id}-${i}`] = slot;
+    });
+  return appointmentList(selected);
+}
+
 export type Appointment = { date: string; start: string; end: string };
 export type Appointments = Record<string, Appointment>;
 export type EditableRow = CaptureRow & { selected: boolean };

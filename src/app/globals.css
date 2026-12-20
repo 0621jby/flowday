@@ -1,5 +1,12 @@
 @import "./paper.css";
 
+.schedule-next {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f4f2eb, #141d18);

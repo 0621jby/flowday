@@ -8,7 +8,6 @@ import {
   Clock3,
   Play,
   Plus,
-  Sparkles,
   Target,
 } from "lucide-react";
 import { type AppState, type Goal, type Task } from "@/modules/core/model";
@@ -92,6 +91,19 @@ export function TodayView({
 }) {
   const plannedMinutes = executionLoad.requested;
   const fixed = fixedTimesForDay(state, today);
+  const remaining = new Set(pendingToday.map((task) => task.id));
+  const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  const scheduled = state.blocks
+    .filter(
+      (block) =>
+        block.date === today &&
+        block.end > minute &&
+        remaining.has(block.taskId),
+    )
+    .sort((a, b) => a.start - b.start);
+  const unscheduled =
+    remaining.size - new Set(scheduled.map((block) => block.taskId)).size;
+  const next = scheduled[0];
   const filteredTasks = todayTasks.filter(
     (task) => filter === "all" || task.status === filter,
   );
@@ -273,61 +285,47 @@ export function TodayView({
           <section className="coach-card">
             <div className="coach-title">
               <span className="coach-icon">
-                <Sparkles size={18} />
+                <CalendarDays size={18} />
               </span>
-              <h2>Flow 教练</h2>
+              <h2>今日排程</h2>
             </div>
             <h3>
-              {executionLoad.over > 0
-                ? "今天的安排有点满"
-                : pendingToday.length
-                  ? "先做一个小步骤"
+              {unscheduled
+                ? `${unscheduled} 项待安排`
+                : next
+                  ? "待办都已安排"
                   : doneToday.length
-                    ? "今天的任务都完成了"
-                    : "从一件小事开始"}
+                    ? "今日任务已完成"
+                    : "今天暂无任务"}
             </h3>
-            <p>
-              {executionLoad.over > 0
-                ? `留出缓冲后，建议减少 ${Math.ceil(executionLoad.over)} 分钟的安排。`
-                : pendingToday.length
-                  ? "卡住时，可以先挑一件 10 分钟内能做完的事。"
-                  : doneToday.length
-                    ? "记下今天做得顺利的地方，留给明天参考。"
-                    : "写下今天要做的事，再给它留一段时间。"}
-            </p>
+            {next && (
+              <p className="schedule-next">
+                {next.start <= minute ? "当前" : "接下来"} ·{" "}
+                {clockTime(next.start)}–{clockTime(next.end)}
+                <br />
+                {pendingToday.find((task) => task.id === next.taskId)?.title}
+              </p>
+            )}
+            {executionLoad.over > 0 && (
+              <p>建议减少 {Math.ceil(executionLoad.over)} 分钟，留出缓冲。</p>
+            )}
             {pendingToday.length > 0 && (
               <footer className="coach-plan-tools">
                 <p className="coach-load">
                   <span>可用 {executionLoad.available} 分钟</span>
                   <span>待做 {Math.round(plannedMinutes)} 分钟</span>
                 </p>
-                {executionLoad.high > 0 && (
-                  <p>高优先级 {executionLoad.high} 项</p>
-                )}
                 <button
                   className="button secondary"
                   type="button"
-                  onClick={() => onAdaptive()}
+                  onClick={onAdaptive}
                 >
                   自适应排程
                 </button>
               </footer>
             )}
-            <button
-              className="coach-action"
-              onClick={() => {
-                if (topTask) {
-                  onCoach(topTask);
-                } else if (doneToday.length) onReview();
-                else openNewTask();
-              }}
-            >
-              {topTask
-                ? "帮我迈出第一步"
-                : doneToday.length
-                  ? "去复盘"
-                  : "添加第一项任务"}{" "}
-              <ArrowRight size={16} />
+            <button className="coach-action" onClick={onPlan}>
+              查看日历 <ArrowRight size={16} />
             </button>
           </section>
           <section className="goal-peek">

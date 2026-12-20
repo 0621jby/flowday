@@ -9,6 +9,8 @@ import {
 } from "../src/modules/coach/proposal";
 import {
   appointmentProblem,
+  calendarDrafts,
+  confirmedAppointments,
   captureRows,
   duplicateRows,
   suggestAppointment,
@@ -333,6 +335,32 @@ describe("问答与整理清单的权限边界", () => {
   });
 });
 
+it("清单跳过冲突的指定时间，未勾选的行不占用保存后的预约编号", () => {
+  const clock = new Date("2026-11-19T08:00:00");
+  const state = seedState(clock);
+  state.blocks = [
+    { taskId: "t1", date: today, start: 600, end: 660, locked: true },
+  ];
+  const p = makeProposal(
+    state,
+    input,
+    {
+      ...capture,
+      steps: [
+        { ...first, notes: "10:00 开始" },
+        { ...first, title: "取资料", notes: "下午 14：00" },
+      ],
+    },
+    now,
+  );
+  const rows = captureRows(state, p);
+  const drafts = calendarDrafts(state, p, rows, clock);
+  expect(Object.keys(drafts)).toEqual([`ai-${p.id}-1`]);
+  rows[0].selected = false;
+  expect(confirmedAppointments(p, rows, drafts)).toEqual([
+    { taskId: `ai-${p.id}-0`, date: today, start: 840, end: 865 },
+  ]);
+});
 it("日历建议避开已有预约、固定时段和预览中的其他行动，并检查日上限", () => {
   const clock = new Date("2026-11-19T08:00:00");
   const state = seedState(clock);

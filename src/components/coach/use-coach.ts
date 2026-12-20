@@ -19,7 +19,8 @@ import {
 } from "@/modules/coach/schema";
 import type { CoachMode } from "@/modules/coach/guidance";
 import {
-  appointmentList,
+  calendarDrafts,
+  confirmedAppointments,
   captureRows,
   type Appointments,
   type EditableRow,
@@ -302,13 +303,14 @@ export function useCoach({
         setAnswers((items) => [...items, preview]);
         edit({ text: "" });
       } else {
+        const rows = mode === "capture" ? captureRows(state, proposal) : [];
         edit({
           includeReviews: false,
           allowReplan: false,
           result: {
             preview,
-            appointments: {},
-            rows: mode === "capture" ? captureRows(state, proposal) : [],
+            appointments: calendarDrafts(state, proposal, rows),
+            rows,
           },
         });
       }
@@ -334,7 +336,11 @@ export function useCoach({
     try {
       const data = await post("/api/coach/confirm", {
         token: preview.token,
-        appointments: appointmentList(appointments),
+        appointments: confirmedAppointments(
+          preview.proposal,
+          rows,
+          appointments,
+        ),
         ...(mode === "capture"
           ? {
               rows: rows

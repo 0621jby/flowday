@@ -49,16 +49,14 @@ export async function POST(request: Request) {
     for (const { taskId, date, start, end } of requested.data) {
       const task = next.tasks.find((item) => item.id === taskId);
       if (
-        proposal.input.mode !== "goal" ||
+        (proposal.input.mode !== "goal" && proposal.input.mode !== "capture") ||
+        (proposal.input.mode === "capture" && task?.date !== date) ||
         !task ||
         previous.has(taskId) ||
         seen.has(taskId) ||
         (proposal.input.latestDate && date > proposal.input.latestDate)
       )
-        throw new HttpError(
-          400,
-          "预约只能添加到本次拆解的新行动，并须在最晚安排日期内。",
-        );
+        throw new HttpError(400, "仅可预约本次新增的任务，请核对日期。");
       seen.add(taskId);
       const rule = task.execution?.recurrence;
       next = applyCalendarChange(
