@@ -1,6 +1,12 @@
 # FlowDay 项目交接
 
-更新于 2026-12-20。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
+更新于 2026-12-27。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
+
+## 12 月 27 日更新（本地验证，尚未发布）
+
+- [手机底栏](../src/components/workspace.tsx)将五个常用页面放入悬浮导航，小花独立靠右。隐藏小花或访问 `/try` 时，导航自动铺满。首页、目标和复盘沿用森林主题，适配浅色和深林两套配色。
+- [手机日历](../src/components/mobile-calendar.tsx)点未来的可用空档可直接新建，按 5 分钟取整，默认 30 分钟，空档较短时自动缩短。选中待安排任务后，点选或拖动仍安排原任务。周栏再点已选日期可按天添加任务。
+- 任务和时段在一次更新中保存，撤销安排保留任务。回归入口见[触屏日历](../e2e/calendar-touch.spec.ts)、[底栏与小花](../e2e/workspace-header.spec.ts)和[模拟云端保存](../e2e/pwa-cloud.spec.ts)。本地通过类型检查、179 项单元与接口测试、生产构建和 60 项浏览器测试。手机检查使用 Chrome 触屏模拟。
 
 ## 12 月 20 日更新
 

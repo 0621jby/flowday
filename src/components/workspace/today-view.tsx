@@ -18,6 +18,8 @@ import { goalStatus } from "@/modules/core/goals";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import { clockTime } from "@/modules/planning/scheduler";
 import { DailyRhythm } from "./daily-rhythm";
+import { ForestLandscape } from "./forest-landscape";
+import { GoalBadge } from "./goal-badge";
 import { QuickTask } from "./quick-task";
 import { OverdueTasks } from "./overdue-tasks";
 import { RhythmPlant } from "./rhythm-plant";
@@ -128,6 +130,7 @@ export function TodayView({
       <div className="dashboard-grid">
         <div className="main-column">
           <section className="focus-hero">
+            <ForestLandscape />
             <div className="hero-top">
               <span>
                 <span className="pulse-dot" />
@@ -353,9 +356,7 @@ export function TodayView({
                       onGoalTasks(goal.id);
                     }}
                   >
-                    <span className={`goal-icon ${goal.color}`}>
-                      <Target size={17} />
-                    </span>
+                    <GoalBadge color={goal.color} />
                     <div>
                       <strong>{goal.title}</strong>
                       <span>

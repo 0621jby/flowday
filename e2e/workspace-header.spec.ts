@@ -8,6 +8,56 @@ test.use({
   timezoneId: "Asia/Shanghai",
 });
 
+test("窄屏浮岛可以切换五个页面，小花隐藏后不留空位", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "移动导航" });
+  const tabs = nav.locator(".mobile-tabs");
+  const flower = nav.getByRole("button", { name: "AI 教练" });
+  await expect(flower).toBeInViewport();
+  const bounds = (await nav.boundingBox())!;
+  expect(bounds.x).toBeGreaterThan(0);
+  expect(bounds.y + bounds.height).toBeLessThan(640);
+  const withFlower = (await tabs.boundingBox())!;
+  expect(withFlower.x + withFlower.width).toBeLessThan(
+    (await flower.boundingBox())!.x,
+  );
+  for (const name of [
+    "所有任务",
+    "计划日历",
+    "我的目标",
+    "每日复盘",
+    "我的一天",
+  ]) {
+    const tab = tabs.getByRole("button", { name });
+    await tab.tap();
+    await expect(tab).toHaveAttribute("aria-current", "page");
+    const target = (await tab.boundingBox())!;
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    const marker = (await tabs.locator(".mobile-tab-marker").boundingBox())!;
+    expect(Math.abs(marker.x - target.x)).toBeLessThan(1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+  }
+  await flower.tap();
+  await expect(page.getByRole("dialog", { name: "AI 执行教练" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() =>
+    localStorage.setItem("flowday.coach.flower", "hidden"),
+  );
+  await page.reload();
+  await expect(tabs).toBeVisible();
+  await expect(flower).toHaveCount(0);
+  expect((await tabs.boundingBox())!.width).toBeCloseTo(bounds.width);
+  await page.evaluate(() => localStorage.removeItem("flowday.coach.flower"));
+  await page.goto("/try");
+  await expect(nav.getByRole("button")).toHaveCount(5);
+  await expect(flower).toHaveCount(0);
+});
+
 test("mobile header opens insights, settings and feedback, and today's focus follows the clock", async ({
   page,
 }) => {

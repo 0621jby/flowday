@@ -40,6 +40,112 @@ test.describe("mobile calendar", () => {
     timezoneId: "Asia/Shanghai",
   });
 
+  test("点空白时间新建，校验冲突，任务与时间块一起保存", async ({ page }) => {
+    await prepare(page, (state) => {
+      state.blocks = [
+        {
+          taskId: "t1",
+          date: "2026-11-27",
+          start: 10 * 60,
+          end: 11 * 60,
+          locked: true,
+        },
+      ];
+    });
+    const calendar = page
+      .getByRole("navigation", { name: "移动导航" })
+      .getByRole("button", { name: "计划日历" });
+    const saved = () =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("flowday.workspace.v1")!) as AppState,
+      );
+    await calendar.tap();
+    const date = "2026-11-27";
+    await day(page, date).tap();
+    const slot = page.getByRole("button", { name: date + " 09:00 新建任务" });
+    const form = page.getByRole("dialog", { name: "新建任务" });
+    const before = await saved();
+    await slot.tap({ position: { x: 35, y: 50 } });
+    await expect(form.getByLabel("任务名称")).toBeFocused();
+    await expect(form.getByLabel("日期", { exact: true })).toHaveValue(date);
+    await expect(form.getByLabel("开始时间")).toHaveValue("09:45");
+    await expect(form.getByLabel("持续分钟")).toHaveValue("15");
+    await form.getByLabel("任务名称").fill("不保存的草稿");
+    await form.getByRole("button", { name: "关闭安排" }).tap();
+    expect(await saved()).toEqual(before);
+
+    await slot.tap({ position: { x: 35, y: 50 } });
+    const save = form.getByRole("button", { name: "添加到日历" });
+    await expect(save).toBeDisabled();
+    await form.getByLabel("任务名称").fill("  看项目进度  ");
+    await form.getByLabel("优先级").selectOption("high");
+    await form.getByLabel("持续分钟").fill("30");
+    await save.tap();
+    await expect(form.getByRole("alert")).toContainText("时间冲突");
+    expect(await saved()).toEqual(before);
+    await form.getByLabel("开始时间").fill("09:25");
+    await save.tap();
+    await expect(form).not.toBeVisible();
+    const after = await saved();
+    expect(after.tasks).toHaveLength(before.tasks.length + 1);
+    const created = after.tasks.find((t) => t.title === "看项目进度")!;
+    expect(created).toMatchObject({ date, minutes: 30, priority: "high" });
+    expect(after.blocks).toContainEqual(
+      expect.objectContaining({
+        taskId: created.id,
+        date,
+        start: 565,
+        end: 595,
+      }),
+    );
+    await page.reload();
+    await calendar.tap();
+    await day(page, date).tap();
+    await expect(
+      page.locator(".mobile-segment").filter({ hasText: "看项目进度" }),
+    ).toContainText("09:25–09:55");
+    await day(page, date).tap();
+    await expect(
+      page
+        .getByRole("dialog", { name: "添加一件想做的事" })
+        .getByLabel("安排日期"),
+    ).toHaveValue(date);
+  });
+
+  test("短任务显示完整，后面的空档仍能按准确时间点选，撤销只移除预约", async ({
+    page,
+  }) => {
+    await prepare(page);
+    await page
+      .getByRole("navigation", { name: "移动导航" })
+      .getByRole("button", { name: "计划日历" })
+      .tap();
+    const slot = (time: string) =>
+      page.getByRole("button", { name: "2026-11-26 " + time + " 新建任务" });
+    await slot("09:00").tap({ position: { x: 10, y: 2 } });
+    const form = page.getByRole("dialog", { name: "新建任务" });
+    await form.getByLabel("任务名称").fill("浇花");
+    await form.getByLabel("持续分钟").fill("5");
+    await form.getByRole("button", { name: "添加到日历" }).tap();
+    const block = page.getByRole("button", { name: "浇花，09:00–09:05" });
+    await expect(block).toContainText("5 分");
+    expect(
+      await block.evaluate(
+        (b) => b.scrollHeight <= b.clientHeight && b.clientHeight >= 24,
+      ),
+    ).toBe(true);
+    await slot("09:05").tap({ position: { x: 14, y: 29 } });
+    await expect(form.getByLabel("开始时间")).toHaveValue("09:30");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "撤销上次安排" }).tap();
+    await expect(block).toHaveCount(0);
+    await page.getByRole("button", { name: "日程", exact: true }).tap();
+    await expect(
+      page.locator(".agenda-task").filter({ hasText: "浇花" }),
+    ).toHaveCount(1);
+  });
+
   test("the right task rail stays beside the timeline while scheduling across dates", async ({
     page,
   }) => {

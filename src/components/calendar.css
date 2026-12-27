@@ -942,6 +942,9 @@
 .mobile-week-header h1 {
   flex: 1;
   font-size: 1.12rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .mobile-week-header h1 button {
   display: inline-flex;
@@ -959,28 +962,31 @@
 .mobile-month-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
-  margin-bottom: 10px;
+  gap: 3px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-paper);
+  padding: 5px;
 }
 :is(.mobile-week-days, .mobile-month-days) > button {
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 13px;
   background: transparent;
   color: var(--text-secondary);
   padding: 4px 0;
   min-height: 44px;
   display: grid;
-  gap: 2px;
+  gap: 3px;
   justify-items: center;
-  font-size: 0.69rem;
+  font-size: 0.72rem;
 }
 .mobile-week-days > button {
-  background: var(--green-soft);
+  padding-block: 7px 5px;
 }
 .mobile-month-days {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 8px 2px 4px;
+  padding: 8px 4px 5px;
 }
 .mobile-month-days > span {
   color: var(--muted);
@@ -993,7 +999,8 @@
   opacity: 0.72;
 }
 :is(.mobile-week-days, .mobile-month-days) strong {
-  font-size: 0.98rem;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
 }
 :is(.mobile-week-days, .mobile-month-days) small {
   font-size: 10px;
@@ -1003,6 +1010,7 @@
 }
 :is(.mobile-week-days, .mobile-month-days) > button[aria-current="date"] {
   border-color: var(--green);
+  background: var(--green-soft);
 }
 :is(.mobile-week-days, .mobile-month-days)
   [data-done]:not([aria-pressed="true"])
@@ -1011,7 +1019,9 @@
   font-weight: 600;
 }
 :is(.mobile-week-days, .mobile-month-days) > button[aria-pressed="true"] {
-  background: #285941;
+  background: linear-gradient(145deg, #347f64, #164e3f);
+  border-color: transparent;
+  box-shadow: 0 3px 7px #12372826;
   color: var(--on-accent);
 }
 .mobile-agenda {
@@ -1181,7 +1191,27 @@
 .mobile-slot {
   inset-inline: 0;
   background: transparent;
+  color: var(--green);
+  display: grid;
+  place-items: center;
+  padding: 0;
   touch-action: pan-y pinch-zoom;
+}
+.mobile-slot svg {
+  pointer-events: none;
+  padding: 3px;
+  width: 23px;
+  height: 23px;
+  background: var(--green-soft);
+  border-radius: 50%;
+}
+.mobile-slot:is(:active, :focus-visible) {
+  background: var(--green-soft);
+}
+@media (hover: hover) {
+  .mobile-slot:hover {
+    background: var(--green-soft);
+  }
 }
 .mobile-slot:focus-visible {
   outline-offset: -2px;
@@ -1206,7 +1236,7 @@
   inset-inline: 3px;
   overflow: hidden;
   text-align: left;
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 0 6px;
   background: var(--green-soft);
   color: var(--text-secondary);
@@ -1219,6 +1249,12 @@
 .mobile-segment.high {
   border-left-color: #a66737;
   background: var(--warm-soft);
+  color: light-dark(#70441d, #ffdaa2);
+}
+.mobile-segment.medium {
+  border-left-color: #618daf;
+  background: var(--blue-soft);
+  color: light-dark(#2c536d, #c2e4fb);
 }
 .mobile-segment strong {
   overflow: hidden;
@@ -1247,11 +1283,51 @@
   width: min(440px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  box-shadow: 0 20px 70px #021e1952;
+}
+.mobile-schedule-dialog::backdrop {
+  background: #071e1b73;
+  backdrop-filter: blur(5px);
+}
+.mobile-schedule-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.mobile-schedule-dialog h2 svg {
+  color: var(--green);
+}
+.mobile-schedule-dialog .field {
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.mobile-schedule-dialog .field :is(input, select) {
+  min-width: 0;
+  height: 45px;
+  padding: 6px 9px;
+  border-radius: 11px;
+  font-size: 16px;
+  color-scheme: inherit;
+}
+.mobile-schedule-dialog .field input::placeholder {
+  font-size: 14px;
+}
+.mobile-schedule-dialog .calendar-editor-actions .primary {
+  flex: 1 0 100%;
+  min-height: 46px;
+  font-size: 15px;
 }
 .mobile-schedule-dialog fieldset {
+  min-width: 0;
   border: 0;
   padding: 0;
-  margin: 12px 0;
+  margin: 12px 0 8px;
 }
 .mobile-time-fields {
   display: grid;
@@ -1266,9 +1342,6 @@
 @media (max-width: 700px) {
   .topbar {
     padding-top: env(safe-area-inset-top);
-  }
-  .workspace-content {
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 }
 
@@ -1296,6 +1369,13 @@
 }
 .mobile-arrange-grid .mobile-timeline {
   grid-template-columns: 40px minmax(0, 1fr);
+  border-radius: 13px;
+  overflow: clip;
+  background: linear-gradient(
+    90deg,
+    var(--surface-muted) 40px,
+    var(--surface) 40px
+  );
 }
 .mobile-arrange-grid .mobile-time-labels span {
   left: 3px;
@@ -1314,8 +1394,11 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.mobile-segment[data-short] span {
-  display: none;
+.mobile-arrange-grid .mobile-segment[data-short] {
+  flex-wrap: nowrap;
+}
+.mobile-segment[data-short] svg {
+  flex-shrink: 0;
 }
 .mobile-segment:has(svg) strong {
   max-width: calc(100% - 17px);
@@ -1335,10 +1418,11 @@
   position: sticky;
   top: calc(8px + env(safe-area-inset-top));
   padding: 7px;
+  border-radius: 14px;
 }
 .mobile-rail h2 {
-  font-size: 0.76rem;
-  margin: 2px 0 6px;
+  font-size: 0.82rem;
+  margin: 4px 0 9px;
 }
 .mobile-pinned-task {
   padding: 5px;
@@ -1444,7 +1528,7 @@
   text-align: left;
   width: 100%;
   min-height: 42px;
-  padding: 4px 2px;
+  padding: 8px 2px;
   border-bottom: 1px solid var(--border);
   background: none;
   color: var(--text-secondary);
@@ -1457,7 +1541,7 @@
 .task-pool-list p,
 .task-pool-page {
   font-size: 0.62rem;
-  color: var(--text-secondary);
+  color: var(--muted);
 }
 .task-pool-list small {
   display: flex;

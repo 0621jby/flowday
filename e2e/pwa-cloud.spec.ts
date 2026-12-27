@@ -191,6 +191,21 @@ test("temporarily stores offline cloud writes and retries without overwriting a 
     await expect.poll(() => writes.length).toBe(3);
     expect(writes[2].p_delta.blocks?.put).toHaveLength(2);
     await expect(page.getByText("云端已同步")).toBeVisible();
+    await page
+      .getByRole("button", { name: "2030-01-08 14:00 新建任务" })
+      .click({ position: { x: 14, y: 2 } });
+    const create = page.getByRole("dialog", { name: "新建任务" });
+    await create.getByLabel("任务名称").fill("日历快捷新建");
+    await create.getByRole("button", { name: "添加到日历" }).click();
+    await expect.poll(() => writes.length).toBe(4);
+    const added = writes[3].p_delta.tasks?.put?.find(
+      (t) => t.title === "日历快捷新建",
+    );
+    expect(added).toBeDefined();
+    expect(writes[3].p_delta.blocks?.put).toMatchObject([
+      { taskId: added!.id, date: "2030-01-08", start: 840, end: 870 },
+    ]);
+    await expect(page.getByText("云端已同步")).toBeVisible();
     await page.setViewportSize({ width: 1200, height: 800 });
     await page
       .getByRole("button", { name: "所有任务", exact: true })
@@ -215,7 +230,7 @@ test("temporarily stores offline cloud writes and retries without overwriting a 
     expect(cloud.tasks.some((task) => task.title === "不能覆盖的旧更改")).toBe(
       false,
     );
-    expect(writes).toHaveLength(4);
+    expect(writes).toHaveLength(5);
 
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     await page.route("**/api/workspace/data?kind=totals", (route) =>

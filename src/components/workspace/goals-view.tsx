@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Plus, Sparkles, Target } from "lucide-react";
+import { GoalBadge } from "./goal-badge";
 import { cloudData, type Account } from "@/modules/cloud/client";
 import {
   goalMilestones,
@@ -84,16 +85,18 @@ export function GoalsView({
         : [];
     const checked = repeats.filter((task) => task.status === "done").length;
     return (
-      <article className="panel goal-card" key={goal.id}>
+      <article
+        className="panel goal-card"
+        data-color={goal.color}
+        key={goal.id}
+      >
         <button
           className="goal-card-main"
           aria-label={`查看目标 ${goal.title}`}
           onClick={() => onOpen(goal)}
         >
           <div className="goal-title">
-            <span className={`goal-icon ${goal.color}`}>
-              <Target size={23} />
-            </span>
+            <GoalBadge color={goal.color} />
             <h2>{goal.title}</h2>
             <span className="goal-status">{goalStatusLabels[status]}</span>
             <ArrowUpRight className="goal-arrow" size={17} />

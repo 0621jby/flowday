@@ -4,11 +4,19 @@
 }
 
 body {
-  background-image: radial-gradient(
-    circle at 88% 8%,
-    light-dark(#fffbf0c7, #3d554337),
-    transparent 50%
-  );
+  background-image:
+    radial-gradient(
+      ellipse at 7% 0,
+      light-dark(#d9eddf, #1e3b32),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse at 93% 5%,
+      light-dark(#fff4d9, #223331),
+      transparent 60%
+    );
+  background-size: 100% 470px;
+  background-repeat: no-repeat;
   min-height: 100dvh;
 }
 body::before {
@@ -45,6 +53,29 @@ body::before {
   border-radius: 7px 4px 7px 3px;
   background: var(--green);
 }
+.page-heading:not(.day-heading)::after,
+.mobile-week-header h1::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+  background: url("./ridgeline.svg") left center / auto 100% no-repeat;
+  pointer-events: none;
+  opacity: 0.86;
+}
+.page-heading:not(.day-heading) > .button {
+  order: 1;
+}
+@media (max-width: 700px) {
+  .page-heading:not(.day-heading)::after,
+  .mobile-week-header h1::after {
+    background-size: contain;
+    background-position: center;
+  }
+  .page-heading.journal-heading::after {
+    background-position: right;
+  }
+}
 :is(.goal-card, .journal-summary, .rhythm-panel) {
   position: relative;
   isolation: isolate;
@@ -61,10 +92,43 @@ body::before {
   pointer-events: none;
   z-index: -1;
 }
-.goal-card {
+.panel.goal-card {
+  --goal-ink: var(--green);
+  --goal-wash: var(--green-soft);
+  background: linear-gradient(
+    115deg,
+    var(--surface) 33%,
+    color-mix(in srgb, var(--goal-wash) 55%, var(--surface))
+  );
   transition:
     transform 0.22s var(--ease-paper),
     box-shadow 0.22s var(--ease-paper);
+}
+.goal-card[data-color="blue"] {
+  --goal-ink: light-dark(#3b729b, #86badf);
+  --goal-wash: var(--blue-soft);
+}
+.goal-card[data-color="orange"] {
+  --goal-ink: var(--amber-sun);
+  --goal-wash: var(--warm-soft);
+}
+.goal-card .goal-title .goal-status {
+  background: var(--goal-wash);
+  color: color-mix(in srgb, var(--goal-ink) 70%, var(--text));
+  border-radius: 20px;
+}
+.goal-card .goal-ink-track {
+  background: color-mix(in srgb, var(--goal-ink) 16%, var(--surface));
+}
+.goal-card .capacity-track.goal-ink-track > span {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--goal-ink) 70%, var(--surface)),
+    var(--goal-ink)
+  );
+}
+.goal-card .goal-ink-track svg {
+  color: var(--goal-ink);
 }
 .goal-card:hover {
   transform: translateY(-2px);
@@ -161,7 +225,7 @@ body::before {
   z-index: 3;
 }
 .plant-placement .rhythm-plant {
-  opacity: 0.87;
+  filter: drop-shadow(0 4px 4px #001e1b55);
 }
 .plant-trigger {
   position: absolute;
@@ -250,10 +314,15 @@ body::before {
   gap: 9px;
   position: relative;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 13px;
   background: var(--surface-muted);
   padding-inline: 12px 6px;
   color: var(--green);
+}
+.quick-task-line .icon-btn:not(:disabled) {
+  color: var(--on-accent);
+  background: var(--green-dark);
+  border-radius: 10px;
 }
 .quick-task-line:focus-within {
   background: var(--surface-raised);
@@ -481,14 +550,14 @@ body::before {
 }
 @media (max-width: 700px) {
   .plant-feedback {
-    right: max(12px, env(safe-area-inset-right));
-    bottom: calc(98px + env(safe-area-inset-bottom));
-    max-width: calc(100vw - 24px);
+    right: var(--dock-side);
+    bottom: var(--dock-clearance);
+    max-width: min(350px, 100vw - 2 * var(--dock-side));
   }
   .plant-feedback[data-anchored]::after {
     content: "";
     position: absolute;
-    right: calc(100vw / 12 - 12px);
+    right: calc(var(--bloom-size) / 2 - 6px);
     bottom: -6px;
     width: 11px;
     height: 11px;
@@ -497,8 +566,8 @@ body::before {
     border-bottom: inherit;
     transform: rotate(45deg);
   }
-  .floating-session + .plant-feedback {
-    bottom: calc(148px + env(safe-area-inset-bottom));
+  .floating-session + :is(.plant-feedback, .toast) {
+    bottom: calc(var(--dock-clearance) + 66px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -602,9 +671,6 @@ body::before {
     bottom: 4px;
     opacity: 1;
     transform: none;
-  }
-  .plant-placement .rhythm-plant {
-    opacity: 0.72;
   }
   .quick-task {
     padding-inline: 12px;

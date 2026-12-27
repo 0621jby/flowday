@@ -149,7 +149,7 @@
     padding: 24px;
   }
   .cloud-saving {
-    bottom: 80px;
+    bottom: var(--dock-clearance);
   }
   .cloud-panel {
     padding: 16px;

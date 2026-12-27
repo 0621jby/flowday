@@ -8,14 +8,22 @@ import {
   type PointerEvent,
 } from "react";
 import {
+  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   GripVertical,
   LockKeyhole,
+  Plus,
   X,
 } from "lucide-react";
-import { blockKey, localDate, type AppState } from "@/modules/core/model";
+import {
+  blockKey,
+  localDate,
+  uid,
+  type AppState,
+  type Task,
+} from "@/modules/core/model";
 import { dayAvailability } from "@/modules/planning/availability";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import {
@@ -48,6 +56,7 @@ import type { CalendarProps } from "./planning-calendar";
 type Block = AppState["blocks"][number];
 type Draft = {
   taskId: string;
+  newTask?: Pick<Task, "title" | "priority">;
   blockId: string;
   adding: boolean;
   rescheduling?: boolean;
@@ -59,6 +68,15 @@ type Draft = {
 };
 
 const hourHeight = 64;
+// Both a tap and a drag use the visible gap, even after a short event expands.
+function slotMinute(button: HTMLButtonElement, y?: number) {
+  const start = Number(button.dataset.start);
+  const end = Number(button.dataset.end);
+  if (y === undefined) return start;
+  const box = button.getBoundingClientRect();
+  const minutes = ((y - box.top) / box.height) * (end - start);
+  return Math.min(end - 5, start + Math.max(0, Math.floor(minutes / 5)) * 5);
+}
 const fromTime = (value: string, empty: number) => {
   if (!value) return empty;
   const [hour, minute] = value.split(":").map(Number);
@@ -82,8 +100,6 @@ export function MobileCalendar({
   const [month, setMonth] = useState<string | null>(null);
   const [agenda, setAgenda] = useState(false);
   const [dropMinute, setDropMinute] = useState<number | null>(null);
-  const laneRef = useRef<HTMLDivElement>(null);
-  const poolRef = useRef<HTMLElement>(null);
   const drag = useRef<{
     pointer: number;
     x: number;
@@ -120,7 +136,10 @@ export function MobileCalendar({
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const modal = dialog.current;
-    if (draft && modal && !modal.open) modal.showModal();
+    if (draft && modal && !modal.open) {
+      modal.showModal();
+      if (draft.newTask) modal.querySelector("input")?.focus();
+    }
     if (!draft && modal?.open) modal.close();
   }, [draft]);
 
@@ -170,7 +189,18 @@ export function MobileCalendar({
       .filter((at) => at > rangeStart + 15 && at < rangeEnd - 15),
     rangeEnd,
   ];
-  const pos = (at: number) => ((at - rangeStart) / 60) * hourHeight;
+  const shortBlocks = blocks.filter((block) => block.end - block.start < 25);
+  function pos(at: number) {
+    let top = ((at - rangeStart) / 60) * hourHeight;
+    // Only stretch the short task itself. Keep all free time at the usual scale.
+    for (const block of shortBlocks) {
+      if (at <= block.start) continue;
+      const duration = block.end - block.start;
+      const extra = 26 - (duration / 60) * hourHeight;
+      top += extra * Math.min(1, (at - block.start) / duration);
+    }
+    return top;
+  }
   const showNow = date === today && minute >= rangeStart && minute < rangeEnd;
   const occupied = [...blocks, ...fixed].sort((a, b) => a.start - b.start);
   const startLimit = Math.max(
@@ -190,6 +220,7 @@ export function MobileCalendar({
     if (end - cursor >= 5) gaps.push({ start: cursor, end });
     return gaps;
   });
+  const firstOpenSlot = slots.find((slot) => slot.end - slot.start >= 30);
 
   function setDay(day: string) {
     setMonth(null);
@@ -202,22 +233,28 @@ export function MobileCalendar({
       ...occupied.filter((b) => b.start > start).map((b) => b.start),
     );
   }
+  function pickTime(start: number) {
+    if (selected) {
+      planTask(selected, start);
+      return;
+    }
+    setError("");
+    setDraft({
+      taskId: uid(),
+      blockId: uid(),
+      newTask: { title: "", priority: "medium" },
+      adding: true,
+      date,
+      start,
+      duration: Math.min(30, gapEnd(start) - start),
+      revision: state.revision,
+    });
+  }
   function targetAt(x: number, y: number) {
-    const box = laneRef.current?.getBoundingClientRect();
-    if (
-      !box ||
-      x < box.left ||
-      x > box.right ||
-      y < Math.max(0, box.top) ||
-      y >= Math.min(box.bottom, window.innerHeight - 70)
-    )
-      return null;
-    const minute =
-      Math.floor((rangeStart + ((y - box.top) * 60) / hourHeight) / 5) * 5;
-    return date >= today &&
-      slots.some((slot) => slot.start <= minute && minute + 5 <= slot.end)
-      ? minute
-      : null;
+    const slot = document
+      .elementFromPoint(x, y)
+      ?.closest<HTMLButtonElement>("button.mobile-slot");
+    return slot ? slotMinute(slot, y) : null;
   }
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (!selected || busy || !event.isPrimary || event.button !== 0) return;
@@ -326,11 +363,26 @@ export function MobileCalendar({
     setBusy(true);
     setError("");
     try {
-      applyCalendarChange(state, change);
+      const task: Task | undefined = draft.newTask && {
+        id: draft.taskId,
+        title: draft.newTask.title.trim(),
+        priority: draft.newTask.priority,
+        date: draft.date,
+        minutes: draft.duration,
+        notes: "",
+        status: "todo",
+        goalId: null,
+        createdAt: new Date().toISOString(),
+        completedAt: null,
+      };
+      // Save both in one calendar mutation. Undo removes only the reservation.
+      const withTask = (base: AppState) =>
+        task ? { ...base, tasks: [...base.tasks, task] } : base;
+      applyCalendarChange(withTask(state), change);
       const ok = await update((current) => {
         if (current.revision !== draft.revision)
           throw new Error("日历已更新，请重新确认。");
-        return applyCalendarChange(current, change);
+        return applyCalendarChange(withTask(current), change);
       });
       if (!ok) {
         setError(
@@ -343,11 +395,12 @@ export function MobileCalendar({
       setUndo(
         draft.rescheduling
           ? null
-          : { before: state, revision: state.revision + 1 },
+          : { before: withTask(state), revision: state.revision + 1 },
       );
       if (change.type === "schedule" || change.type === "append")
         setDate(change.date);
       if (change.type === "unschedule") notify("已取消时段，任务已保留");
+      if (task) notify("任务已添加到日历");
       setDraft(null);
       if (
         draft.adding &&
@@ -366,7 +419,7 @@ export function MobileCalendar({
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || (draft.newTask && !draft.newTask.title.trim())) return;
     const { taskId, blockId, date, start, duration, adding } = draft;
     void save({
       type: adding ? "append" : "schedule",
@@ -463,6 +516,7 @@ export function MobileCalendar({
         {dates.map((day) => {
           const items = days.get(day);
           const count = items?.size ?? 0;
+          const canAdd = !month && day === date && (!selected || agenda);
           const finished =
             !!items &&
             Array.from(items.values()).every((task) => task.status === "done");
@@ -477,7 +531,9 @@ export function MobileCalendar({
                 (month && day.slice(0, 7) !== month.slice(0, 7)) || undefined
               }
               data-done={finished || undefined}
-              onClick={() => setDay(day)}
+              title={canAdd ? "在这一天新建任务" : undefined}
+              aria-haspopup={canAdd ? "dialog" : undefined}
+              onClick={() => (canAdd ? onAdd(day) : setDay(day))}
             >
               {!month && (
                 <span>
@@ -488,7 +544,9 @@ export function MobileCalendar({
               )}
               <strong>{Number(day.slice(-2))}</strong>
               <small>
-                {count > 0 ? `${finished ? "✓ " : ""}${count} 项` : ""}
+                {count > 0
+                  ? `${finished ? "✓ " : ""}${count} 项`
+                  : canAdd && <Plus size={12} aria-hidden="true" />}
               </small>
             </button>
           );
@@ -596,7 +654,6 @@ export function MobileCalendar({
                   ))}
                 </div>
                 <div
-                  ref={laneRef}
                   className="mobile-time-lane"
                   style={{ height: pos(rangeEnd) }}
                 >
@@ -633,38 +690,27 @@ export function MobileCalendar({
                         type="button"
                         className="mobile-slot"
                         key={slot.start}
-                        aria-label={`${date} ${clockTime(slot.start)} 安排任务`}
+                        data-start={slot.start}
+                        data-end={slot.end}
+                        aria-label={`${date} ${clockTime(slot.start)} ${selected ? "安排任务" : "新建任务"}`}
+                        aria-haspopup="dialog"
                         style={{
                           top: pos(slot.start),
                           height: pos(slot.end) - pos(slot.start),
                         }}
-                        onClick={(e) => {
-                          if (!selected) {
-                            poolRef.current?.focus({ preventScroll: true });
-                            return;
-                          }
-                          const box = e.currentTarget.getBoundingClientRect();
-                          const fractional =
-                            e.detail && box.height
-                              ? Math.min(
-                                  1,
-                                  Math.max(
-                                    0,
-                                    (e.clientY - box.top) / box.height,
-                                  ),
-                                )
-                              : 0;
-                          const clicked = Math.min(
-                            slot.end - 5,
-                            slot.start +
-                              Math.floor(
-                                (fractional * (slot.end - slot.start)) / 5,
-                              ) *
-                                5,
-                          );
-                          planTask(selected, clicked);
-                        }}
-                      />
+                        onClick={(e) =>
+                          pickTime(
+                            slotMinute(
+                              e.currentTarget,
+                              e.detail ? e.clientY : undefined,
+                            ),
+                          )
+                        }
+                      >
+                        {!selected && slot === firstOpenSlot && (
+                          <Plus size={16} aria-hidden="true" />
+                        )}
+                      </button>
                     ))}
                   {dropMinute !== null && (
                     <div
@@ -708,8 +754,9 @@ export function MobileCalendar({
                         {block.locked && <LockKeyhole size={13} />}
                         <strong>{task.title}</strong>
                         <span>
-                          {clockTime(block.start)}–{clockTime(block.end)}
-                          {elapsed && " · 已过"}
+                          {block.end - block.start < 25
+                            ? `${block.end - block.start} 分`
+                            : `${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? " · 已过" : ""}`}
                         </span>
                       </button>
                     );
@@ -717,12 +764,7 @@ export function MobileCalendar({
                 </div>
               </div>
             </section>
-            <aside
-              ref={poolRef}
-              className="panel mobile-rail"
-              aria-label="待安排任务"
-              tabIndex={-1}
-            >
+            <aside className="panel mobile-rail" aria-label="待安排任务">
               <CalendarTaskPool
                 available={available}
                 goals={state.goals}
@@ -855,7 +897,7 @@ export function MobileCalendar({
       <dialog
         className="calendar-picker mobile-schedule-dialog"
         ref={dialog}
-        aria-label="安排时间"
+        aria-label={draft?.newTask ? "新建任务" : "安排时间"}
         onCancel={(e) => {
           e.preventDefault();
           if (!busy) setDraft(null);
@@ -864,7 +906,16 @@ export function MobileCalendar({
         {draft && (
           <form onSubmit={submit}>
             <header>
-              <h2>{editedTask?.title ?? "安排时间"}</h2>
+              <h2>
+                {draft.newTask ? (
+                  <>
+                    <CalendarPlus size={19} />
+                    新建任务
+                  </>
+                ) : (
+                  (editedTask?.title ?? "安排时间")
+                )}
+              </h2>
               <button
                 className="icon-btn"
                 type="button"
@@ -876,6 +927,23 @@ export function MobileCalendar({
               </button>
             </header>
             <fieldset disabled={busy || !!editedBlock?.locked}>
+              {draft.newTask && (
+                <label className="field">
+                  任务名称
+                  <input
+                    required
+                    maxLength={200}
+                    placeholder="想做什么？"
+                    value={draft.newTask.title}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        newTask: { ...draft.newTask!, title: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+              )}
               <label className="field">
                 日期
                 <input
@@ -919,19 +987,44 @@ export function MobileCalendar({
                   <small>留空表示 24:00</small>
                 </label>
               </div>
-              <label className="field">
-                持续分钟
-                <input
-                  type="number"
-                  required
-                  min={5}
-                  max={480}
-                  value={Number.isFinite(draft.duration) ? draft.duration : ""}
-                  onChange={(e) =>
-                    setDraft({ ...draft, duration: e.target.valueAsNumber })
-                  }
-                />
-              </label>
+              <div className={draft.newTask ? "mobile-time-fields" : undefined}>
+                <label className="field">
+                  持续分钟
+                  <input
+                    type="number"
+                    required
+                    min={5}
+                    max={480}
+                    value={
+                      Number.isFinite(draft.duration) ? draft.duration : ""
+                    }
+                    onChange={(e) =>
+                      setDraft({ ...draft, duration: e.target.valueAsNumber })
+                    }
+                  />
+                </label>
+                {draft.newTask && (
+                  <label className="field">
+                    优先级
+                    <select
+                      value={draft.newTask.priority}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          newTask: {
+                            ...draft.newTask!,
+                            priority: e.target.value as Task["priority"],
+                          },
+                        })
+                      }
+                    >
+                      <option value="high">高优先级</option>
+                      <option value="medium">中优先级</option>
+                      <option value="low">低优先级</option>
+                    </select>
+                  </label>
+                )}
+              </div>
             </fieldset>
             {error && (
               <p role="alert" className="mobile-schedule-error">
@@ -943,7 +1036,10 @@ export function MobileCalendar({
                 <button
                   className="button primary"
                   type="submit"
-                  disabled={busy || !editedTask}
+                  disabled={
+                    busy ||
+                    (draft.newTask ? !draft.newTask.title.trim() : !editedTask)
+                  }
                   onClick={() => window.clearTimeout(confirmTimer.current)}
                   onPointerDown={(event) => {
                     confirmTouch.current =
@@ -979,9 +1075,11 @@ export function MobileCalendar({
                 >
                   {busy
                     ? "保存中…"
-                    : draft.rescheduling
-                      ? "确认重排"
-                      : "确认安排"}
+                    : draft.newTask
+                      ? "添加到日历"
+                      : draft.rescheduling
+                        ? "确认重排"
+                        : "确认安排"}
                 </button>
               )}
               {editedBlock && (

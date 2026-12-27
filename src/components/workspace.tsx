@@ -124,12 +124,15 @@ import { ReviewJournal } from "./review-journal";
 
 type View =
   "today" | "tasks" | "plan" | "goals" | "review" | "insights" | "settings";
+const mobileItems = [
+  { id: "today", label: "我的一天", short: "今天", icon: Sun },
+  { id: "tasks", label: "所有任务", short: "任务", icon: ListTodo },
+  { id: "plan", label: "计划日历", short: "日历", icon: CalendarDays },
+  { id: "goals", label: "我的目标", short: "目标", icon: Target },
+  { id: "review", label: "每日复盘", short: "复盘", icon: BookOpen },
+] as const;
 const navItems = [
-  { id: "today", label: "我的一天", icon: Sun },
-  { id: "tasks", label: "所有任务", icon: ListTodo },
-  { id: "plan", label: "计划日历", icon: CalendarDays },
-  { id: "goals", label: "我的目标", icon: Target },
-  { id: "review", label: "每日复盘", icon: BookOpen },
+  ...mobileItems,
   { id: "insights", label: "数据洞察", icon: BarChart3 },
 ] as const;
 export function Workspace({
@@ -714,6 +717,7 @@ export function Workspace({
       </div>
     );
   };
+  const activeTab = mobileItems.findIndex((item) => item.id === view);
   const heading = {
     today: "我的一天",
     tasks: "所有任务",
@@ -1463,17 +1467,27 @@ export function Workspace({
           </main>
         </div>
         <nav className="mobile-nav" aria-label="移动导航">
-          {navItems.slice(0, 5).map((item) => (
-            <button
-              key={item.id}
-              className={view === item.id ? "active" : ""}
-              aria-current={view === item.id ? "page" : undefined}
-              onClick={() => navigate(item.id)}
-            >
-              <item.icon size={20} />
-              <span>{item.label}</span>
-            </button>
-          ))}
+          <div className="mobile-tabs">
+            {activeTab !== -1 && (
+              <span
+                aria-hidden="true"
+                className="mobile-tab-marker"
+                style={{ transform: `translateX(${activeTab * 100}%)` }}
+              />
+            )}
+            {mobileItems.map((item) => (
+              <button
+                key={item.id}
+                aria-label={item.label}
+                className={view === item.id ? "active" : ""}
+                aria-current={view === item.id ? "page" : undefined}
+                onClick={() => navigate(item.id)}
+              >
+                <item.icon size={21} aria-hidden="true" />
+                <span>{item.short}</span>
+              </button>
+            ))}
+          </div>
           {!tryMode && flowerVisible && (
             <button
               className="coach-float"
@@ -1483,7 +1497,6 @@ export function Workspace({
               onClick={openCoach}
             >
               <CoachFlower />
-              <span>AI 教练</span>
             </button>
           )}
         </nav>

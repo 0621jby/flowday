@@ -8,7 +8,10 @@
   gap: 10px;
   margin: 0 0 22px;
   padding: 8px 0;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(16px);
+  border-radius: 14px;
+  padding-inline: 5px;
   border-bottom: 1px solid var(--border);
 }
 .journal-navigation input {
@@ -128,8 +131,39 @@
   color: var(--muted);
   margin-top: 18px;
 }
+.review-form .mood-picker button {
+  --mood-bg: var(--green-soft);
+  --mood-ink: var(--green);
+  border-radius: 15px;
+  background: linear-gradient(165deg, var(--mood-bg), var(--surface));
+  border-color: color-mix(in srgb, var(--mood-ink) 20%, transparent);
+  font-size: 12px;
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+.review-form .mood-picker button:first-child {
+  --mood-bg: var(--blue-soft);
+  --mood-ink: light-dark(#477493, #94c8ee);
+}
+.review-form .mood-picker button:last-child {
+  --mood-bg: var(--warm-soft);
+  --mood-ink: light-dark(#a76421, #f1ba71);
+}
+.review-form .mood-picker button > span {
+  color: var(--mood-ink);
+}
+.review-form .mood-picker button.chosen {
+  background: var(--mood-bg);
+  color: var(--text);
+  border-color: var(--mood-ink);
+  box-shadow: inset 0 0 0 1px var(--mood-ink);
+  font-weight: 600;
+}
 .review-form .field textarea {
   --journal-step: 1.85em;
+  border-radius: 13px;
+  font-size: 15px;
   line-height: var(--journal-step);
   background-image: linear-gradient(
     transparent calc(100% - 1px),
@@ -138,6 +172,10 @@
   background-size: 100% var(--journal-step);
   background-origin: content-box;
   background-attachment: local;
+}
+.review-form .field,
+.review-form .field textarea::placeholder {
+  font-size: 13px;
 }
 .journal-summary .button {
   margin-top: 12px;
