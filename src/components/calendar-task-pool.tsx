@@ -5,7 +5,12 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useState, type DragEvent, type ReactNode } from "react";
+import {
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import type { AppState } from "@/modules/core/model";
 import {
   filterCalendarTaskScope,
@@ -28,6 +33,7 @@ export function CalendarTaskPool({
   onAdd,
   onDragTask,
   onDragEnd,
+  onStartMove,
 }: {
   available: CalendarTaskOption[];
   goals: AppState["goals"];
@@ -43,6 +49,10 @@ export function CalendarTaskPool({
     option: CalendarTaskOption,
   ) => void;
   onDragEnd?: () => void;
+  onStartMove?: (
+    event: PointerEvent<HTMLButtonElement>,
+    option: CalendarTaskOption,
+  ) => void;
 }) {
   const [scope, setScope] = useState<CalendarTaskScope>("week");
   const [goalFilter, setGoalFilter] = useState("");
@@ -125,6 +135,9 @@ export function CalendarTaskPool({
                   : selectedId === option.task.id
               }
               draggable={!!onDragTask}
+              onPointerDown={
+                onStartMove && ((event) => onStartMove(event, option))
+              }
               onDragStart={onDragTask && ((event) => onDragTask(event, option))}
               onDragEnd={onDragEnd}
               onClick={() => onPick(option)}
@@ -142,6 +155,7 @@ export function CalendarTaskPool({
                   </span>
                 </small>
               </div>
+              {onStartMove && <GripVertical size={14} aria-hidden="true" />}
             </button>
           ))}
         {!matches.length && <p>暂无待安排任务</p>}

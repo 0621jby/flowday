@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type PointerEvent,
+  type ButtonHTMLAttributes,
 } from "react";
 import {
   CalendarPlus,
@@ -51,6 +51,8 @@ import { CalendarCompleted } from "./calendar-completed";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { withOccurrences } from "@/modules/core/recurrence";
 import { CalendarTaskPool } from "./calendar-task-pool";
+import { isPending } from "@/modules/core/execution";
+import { useMobileCalendarDrag, slotMinute } from "./use-mobile-calendar-drag";
 import type { CalendarProps } from "./planning-calendar";
 
 type Block = AppState["blocks"][number];
@@ -68,15 +70,6 @@ type Draft = {
 };
 
 const hourHeight = 64;
-// Both a tap and a drag use the visible gap, even after a short event expands.
-function slotMinute(button: HTMLButtonElement, y?: number) {
-  const start = Number(button.dataset.start);
-  const end = Number(button.dataset.end);
-  if (y === undefined) return start;
-  const box = button.getBoundingClientRect();
-  const minutes = ((y - box.top) / box.height) * (end - start);
-  return Math.min(end - 5, start + Math.max(0, Math.floor(minutes / 5)) * 5);
-}
 const fromTime = (value: string, empty: number) => {
   if (!value) return empty;
   const [hour, minute] = value.split(":").map(Number);
@@ -99,20 +92,6 @@ export function MobileCalendar({
   const [date, setDate] = useState(today);
   const [month, setMonth] = useState<string | null>(null);
   const [agenda, setAgenda] = useState(false);
-  const [dropMinute, setDropMinute] = useState<number | null>(null);
-  const drag = useRef<{
-    pointer: number;
-    x: number;
-    y: number;
-    moved: boolean;
-    frame: number;
-  } | null>(null);
-  useEffect(
-    () => () => {
-      if (drag.current) cancelAnimationFrame(drag.current.frame);
-    },
-    [],
-  );
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
@@ -132,7 +111,38 @@ export function MobileCalendar({
     null,
   );
   const confirmTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(confirmTimer.current), []);
+  useEffect(
+    () => () => window.clearTimeout(confirmTimer.current),
+    [state.revision, draft?.blockId],
+  );
+  // A touch browser may suppress the first click after dragging. Only retry
+  // a stationary tap on the original button if no click arrived.
+  const postDragTap: ButtonHTMLAttributes<HTMLButtonElement> = {
+    onClickCapture: () => window.clearTimeout(confirmTimer.current),
+    onPointerDown: (event) => {
+      window.clearTimeout(confirmTimer.current);
+      confirmTouch.current =
+        event.pointerType === "touch" && event.isPrimary
+          ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+          : null;
+    },
+    onPointerCancel: () => {
+      confirmTouch.current = null;
+    },
+    onPointerUp: (event) => {
+      const touch = confirmTouch.current;
+      confirmTouch.current = null;
+      if (
+        touch?.id !== event.pointerId ||
+        Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 8
+      )
+        return;
+      const button = event.currentTarget;
+      confirmTimer.current = window.setTimeout(() => {
+        if (button.isConnected && !button.disabled) button.click();
+      }, 350);
+    },
+  };
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const modal = dialog.current;
@@ -250,62 +260,122 @@ export function MobileCalendar({
       revision: state.revision,
     });
   }
-  function targetAt(x: number, y: number) {
-    const slot = document
-      .elementFromPoint(x, y)
-      ?.closest<HTMLButtonElement>("button.mobile-slot");
-    return slot ? slotMinute(slot, y) : null;
+  // Invert the displayed timeline, including expanded short blocks.
+  function snapMinute(y: number) {
+    let low = rangeStart;
+    let high = rangeEnd;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (pos(middle) < y) low = middle + 1;
+      else high = middle;
+    }
+    const minute =
+      low > rangeStart && y < (pos(low) + pos(low - 1)) / 2 ? low - 1 : low;
+    return Math.round(minute / 5) * 5;
   }
-  function startDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (!selected || busy || !event.isPrimary || event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = {
-      pointer: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      moved: false,
-      frame: 0,
-    };
-    const tick = () => {
-      const current = drag.current;
-      if (!current) return;
-      if (current.moved) {
-        const delta =
-          current.y < 72 ? -10 : current.y > window.innerHeight - 110 ? 10 : 0;
-        if (delta) window.scrollBy({ top: delta, behavior: "instant" });
-        setDropMinute(targetAt(current.x, current.y));
+  const drag = useMobileCalendarDrag(
+    date,
+    state.revision,
+    snapMinute,
+    (source, target) => {
+      if (busy || inFlight.current || draft) return;
+      if (target === "return") {
+        if (source.kind !== "move") return;
+        const { block } = source;
+        void save(
+          {
+            type: "unschedule",
+            taskId: block.taskId,
+            blockId: blockKey(block),
+            keepToday: true,
+          },
+          blockDraft(block),
+        );
+        return;
       }
-      current.frame = requestAnimationFrame(tick);
-    };
-    drag.current.frame = requestAnimationFrame(tick);
-  }
-  function moveDrag(event: PointerEvent<HTMLButtonElement>) {
-    const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    current.moved ||=
-      Math.hypot(current.x - event.clientX, current.y - event.clientY) > 3;
-    current.x = event.clientX;
-    current.y = event.clientY;
-  }
-  function endDrag(event: PointerEvent<HTMLButtonElement>, canceled = false) {
-    const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    cancelAnimationFrame(current.frame);
-    drag.current = null;
-    setDropMinute(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    const start =
-      canceled || !current.moved
-        ? null
-        : targetAt(event.clientX, event.clientY);
-    if (selected && start !== null)
-      requestAnimationFrame(() => planTask(selected, start, true));
-  }
-  function editBlock(block: Block) {
-    setError("");
-    setDraft({
+      if (source.kind === "pool") {
+        const { option } = source;
+        if (
+          source.confirm ||
+          option.toMove ||
+          gapEnd(target) - target < option.minutes
+        ) {
+          planTask(option, target, true);
+          return;
+        }
+        const taskId = option.task.id;
+        const blockId = uid();
+        void save(
+          {
+            type: "append",
+            taskId,
+            blockId,
+            date,
+            start: target,
+            end: target + option.minutes,
+          },
+          {
+            taskId,
+            blockId,
+            date,
+            start: target,
+            duration: option.minutes,
+            adding: true,
+            revision: state.revision,
+          },
+        );
+        return;
+      }
+      const { block } = source;
+      const start = source.kind === "move" ? target : block.start;
+      const end =
+        source.kind === "move" ? start + block.end - block.start : target;
+      if (start === block.start && end === block.end) return;
+      void save(
+        {
+          type: "schedule",
+          taskId: block.taskId,
+          blockId: blockKey(block),
+          date,
+          start,
+          end,
+        },
+        blockDraft(block),
+      );
+    },
+  );
+  const moving = drag.preview?.source;
+  const movingTitle =
+    moving?.kind === "pool"
+      ? moving.option.task.title
+      : moving &&
+        state.tasks.find((task) => task.id === moving.block.taskId)?.title;
+  const dropMinute = drag.preview?.target;
+  const dropStart = moving?.kind === "resize" ? moving.block.start : dropMinute;
+  const dropEnd =
+    typeof dropMinute === "number" && moving
+      ? moving.kind === "resize"
+        ? dropMinute
+        : dropMinute +
+          (moving.kind === "pool"
+            ? Math.min(moving.option.minutes, gapEnd(dropMinute) - dropMinute)
+            : moving.block.end - moving.block.start)
+      : null;
+  const invalidDrop =
+    typeof dropStart === "number" &&
+    dropEnd !== null &&
+    (dropStart < startLimit ||
+      dropEnd > availability.end ||
+      dropEnd - dropStart < 5 ||
+      dropEnd - dropStart > 480 ||
+      occupied.some(
+        (b) =>
+          b !== (moving?.kind === "pool" ? undefined : moving?.block) &&
+          b.start < dropEnd &&
+          b.end > dropStart,
+      ));
+  function blockDraft(block: Block): Draft {
+    return {
       taskId: block.taskId,
       blockId: blockKey(block),
       adding: false,
@@ -313,7 +383,11 @@ export function MobileCalendar({
       start: block.start,
       duration: block.end - block.start,
       revision: state.revision,
-    });
+    };
+  }
+  function editBlock(block: Block) {
+    setError("");
+    setDraft(blockDraft(block));
   }
   function planTask(
     option: CalendarTaskOption,
@@ -333,8 +407,9 @@ export function MobileCalendar({
       revision: state.revision,
     });
   }
-  async function save(change: CalendarChange) {
-    if (!draft || inFlight.current) return;
+  async function save(change: CalendarChange, direct?: Draft) {
+    const entry = direct ?? draft;
+    if (!entry || inFlight.current) return;
     if (
       change.type === "append" &&
       state.blocks.some(
@@ -351,24 +426,25 @@ export function MobileCalendar({
       notify("已同步此时间段");
       return;
     }
-    if (draft.revision !== state.revision) {
+    if (entry.revision !== state.revision) {
+      if (direct) return notify("日历已更新，请重新拖动");
       setError(
         "日历已有更新。已保留本次输入，重新确认后会按最新日历检查冲突。",
       );
-      if (draft.adding || editedBlock)
-        setDraft({ ...draft, revision: state.revision });
+      if (entry.adding || editedBlock)
+        setDraft({ ...entry, revision: state.revision });
       return;
     }
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      const task: Task | undefined = draft.newTask && {
-        id: draft.taskId,
-        title: draft.newTask.title.trim(),
-        priority: draft.newTask.priority,
-        date: draft.date,
-        minutes: draft.duration,
+      const task: Task | undefined = entry.newTask && {
+        id: entry.taskId,
+        title: entry.newTask.title.trim(),
+        priority: entry.newTask.priority,
+        date: entry.date,
+        minutes: entry.duration,
         notes: "",
         status: "todo",
         goalId: null,
@@ -380,11 +456,12 @@ export function MobileCalendar({
         task ? { ...base, tasks: [...base.tasks, task] } : base;
       applyCalendarChange(withTask(state), change);
       const ok = await update((current) => {
-        if (current.revision !== draft.revision)
+        if (current.revision !== entry.revision)
           throw new Error("日历已更新，请重新确认。");
         return applyCalendarChange(withTask(current), change);
       });
       if (!ok) {
+        if (direct) return notify("尚未确认保存，请查看同步状态");
         setError(
           accountMode
             ? "云端尚未确认保存。已保留所选任务和时间，请查看同步状态。"
@@ -393,7 +470,7 @@ export function MobileCalendar({
         return;
       }
       setUndo(
-        draft.rescheduling
+        entry.rescheduling
           ? null
           : { before: withTask(state), revision: state.revision + 1 },
       );
@@ -401,17 +478,20 @@ export function MobileCalendar({
         setDate(change.date);
       if (change.type === "unschedule") notify("已取消时段，任务已保留");
       if (task) notify("任务已添加到日历");
+      if (direct && (change.type === "schedule" || change.type === "append"))
+        notify(`已安排 ${clockTime(change.start)}–${clockTime(change.end)}`);
       setDraft(null);
       if (
-        draft.adding &&
-        selectedId === draft.taskId &&
-        draft.duration >= (selected?.minutes ?? Infinity)
+        entry.adding &&
+        selectedId === entry.taskId &&
+        entry.duration >= (selected?.minutes ?? Infinity)
       )
         setSelectedId("");
     } catch (problem) {
-      setError(
-        problem instanceof Error ? problem.message : "保存失败，请重试。",
-      );
+      const message =
+        problem instanceof Error ? problem.message : "保存失败，请重试。";
+      if (direct) notify(message);
+      else setError(message);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -582,6 +662,8 @@ export function MobileCalendar({
       {undo && (
         <button
           className="text-button"
+          key={undo.revision}
+          {...postDragTap}
           disabled={busy || undo.revision !== state.revision}
           onClick={async () => {
             if (inFlight.current) return;
@@ -622,7 +704,7 @@ export function MobileCalendar({
             date={date}
             onOpen={onEditTask}
           />
-          <div className="mobile-arrange-grid">
+          <div className="mobile-arrange-grid" {...drag.handlers}>
             <section className="mobile-arrange-time" aria-label="当天可用时间">
               <div className="mobile-availability">
                 <strong>可用时间</strong>
@@ -655,6 +737,7 @@ export function MobileCalendar({
                 </div>
                 <div
                   className="mobile-time-lane"
+                  ref={drag.lane}
                   style={{ height: pos(rangeEnd) }}
                 >
                   {hours.map((hour) => (
@@ -712,12 +795,22 @@ export function MobileCalendar({
                         )}
                       </button>
                     ))}
-                  {dropMinute !== null && (
+                  {typeof dropStart === "number" && dropEnd !== null && (
                     <div
-                      className="mobile-drop-target"
-                      style={{ top: pos(dropMinute) }}
+                      className="mobile-drag-preview"
+                      data-invalid={invalidDrop || undefined}
+                      style={{
+                        top: pos(dropStart),
+                        height: Math.max(23, pos(dropEnd) - pos(dropStart)),
+                      }}
                     >
-                      {clockTime(dropMinute)}
+                      <span className="mobile-drop-target">
+                        {clockTime(dropStart)}
+                      </span>
+                      {invalidDrop ? " · 不可用" : ` – ${clockTime(dropEnd)}`}
+                      {pos(dropEnd) - pos(dropStart) >= 40 && (
+                        <strong>{movingTitle}</strong>
+                      )}
                     </div>
                   )}
                   {fixed.map((block) => (
@@ -738,11 +831,29 @@ export function MobileCalendar({
                     );
                     if (!task) return null;
                     const elapsed = calendarBlockElapsed(block, today, minute);
+                    const movable =
+                      !block.locked &&
+                      isPending(task) &&
+                      state.session?.taskId !== task.id;
                     return (
                       <button
                         type="button"
                         className={`mobile-segment ${block.end - block.start <= 30 ? "event-compact " : ""}${task.priority}${elapsed ? " is-elapsed" : ""}`}
                         key={blockKey(block)}
+                        data-movable={movable || undefined}
+                        onPointerDown={
+                          movable && !busy
+                            ? (event) => {
+                                const resize = (
+                                  event.target as Element
+                                ).closest(".mobile-resize");
+                                drag.start(event, {
+                                  kind: resize ? "resize" : "move",
+                                  block,
+                                });
+                              }
+                            : undefined
+                        }
                         data-short={block.end - block.start < 25 || undefined}
                         style={{
                           top: pos(block.start),
@@ -758,13 +869,24 @@ export function MobileCalendar({
                             ? `${block.end - block.start} 分`
                             : `${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? " · 已过" : ""}`}
                         </span>
+                        {movable && (
+                          <i
+                            className="mobile-resize"
+                            aria-hidden="true"
+                            title="拖动调整结束时间"
+                          />
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
             </section>
-            <aside className="panel mobile-rail" aria-label="待安排任务">
+            <aside
+              ref={drag.rail}
+              className="panel mobile-rail"
+              aria-label="待安排任务"
+            >
               <CalendarTaskPool
                 available={available}
                 goals={state.goals}
@@ -772,6 +894,9 @@ export function MobileCalendar({
                 today={today}
                 selectedId={selectedId}
                 pageSize={3}
+                onStartMove={(event, option) => {
+                  if (!busy) drag.start(event, { kind: "pool", option });
+                }}
                 onPick={({ task }) => setSelectedId(task.id)}
                 onAdd={() => onAdd(date)}
                 selection={
@@ -798,11 +923,14 @@ export function MobileCalendar({
                           className="mobile-task-grip"
                           aria-label="拖动选中任务"
                           title="拖动到时间轴"
-                          onPointerDown={startDrag}
-                          onPointerMove={moveDrag}
-                          onPointerUp={endDrag}
-                          onPointerCancel={(e) => endDrag(e, true)}
-                          onLostPointerCapture={(e) => endDrag(e, true)}
+                          onPointerDown={(event) => {
+                            if (!busy)
+                              drag.start(event, {
+                                kind: "pool",
+                                option: selected,
+                                confirm: true,
+                              });
+                          }}
                         >
                           <GripVertical size={15} />
                           拖动
@@ -820,6 +948,17 @@ export function MobileCalendar({
                 }
               />
             </aside>
+            {moving?.kind === "move" && (
+              <div
+                className="mobile-return"
+                data-active={dropMinute === "return" || undefined}
+              >
+                <div>
+                  {dropMinute === "return" ? "松开取消时段" : "移回待安排"}
+                  <small>保留任务</small>
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -1040,38 +1179,7 @@ export function MobileCalendar({
                     busy ||
                     (draft.newTask ? !draft.newTask.title.trim() : !editedTask)
                   }
-                  onClick={() => window.clearTimeout(confirmTimer.current)}
-                  onPointerDown={(event) => {
-                    confirmTouch.current =
-                      draft.dragged && event.pointerType === "touch"
-                        ? {
-                            id: event.pointerId,
-                            x: event.clientX,
-                            y: event.clientY,
-                          }
-                        : null;
-                  }}
-                  onPointerCancel={() => {
-                    confirmTouch.current = null;
-                  }}
-                  onPointerUp={(event) => {
-                    const touch = confirmTouch.current;
-                    confirmTouch.current = null;
-                    if (
-                      touch?.id === event.pointerId &&
-                      Math.hypot(
-                        event.clientX - touch.x,
-                        event.clientY - touch.y,
-                      ) <= 8
-                    ) {
-                      const button = event.currentTarget;
-                      window.clearTimeout(confirmTimer.current);
-                      confirmTimer.current = window.setTimeout(() => {
-                        if (button.isConnected && !button.disabled)
-                          button.form?.requestSubmit(button);
-                      }, 350);
-                    }
-                  }}
+                  {...(draft.dragged && postDragTap)}
                 >
                   {busy
                     ? "保存中…"

@@ -1386,6 +1386,82 @@
   align-content: center;
   gap: 0 4px;
 }
+.mobile-segment[data-movable],
+.mobile-rail .task-pool-list > button {
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+.mobile-rail .task-pool-list > button {
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-items: center;
+}
+.mobile-rail .task-pool-list svg {
+  opacity: 0.6;
+}
+.mobile-segment[data-movable] {
+  padding-right: 23px;
+}
+.mobile-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: min(100%, 26px);
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+}
+.mobile-resize::after {
+  content: "";
+  width: 11px;
+  height: 5px;
+  border-block: 1.5px solid;
+  opacity: 0.68;
+}
+.mobile-arrange-grid [data-dragging] {
+  cursor: grabbing;
+  opacity: 0.48;
+}
+.mobile-rail,
+.mobile-return {
+  grid-area: 1 / 2;
+}
+.mobile-return {
+  pointer-events: none;
+  z-index: 5;
+  align-self: stretch;
+  background: color-mix(in srgb, var(--green-soft) 60%, var(--surface));
+  border: 1.5px dashed var(--green);
+  border-radius: 14px;
+  padding: 6px;
+  color: var(--green);
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.mobile-return > div {
+  position: sticky;
+  top: calc(16px + env(safe-area-inset-top));
+  padding: 14px 0;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-paper);
+}
+.mobile-return small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+}
+.mobile-return[data-active] {
+  border-style: solid;
+  background: var(--green-soft);
+}
+.mobile-return[data-active] > div {
+  background: #215f49;
+  color: white;
+}
 .mobile-arrange-grid .mobile-segment span {
   margin-left: 0;
   font-size: 0.63rem;
@@ -1403,16 +1479,33 @@
 .mobile-segment:has(svg) strong {
   max-width: calc(100% - 17px);
 }
-.mobile-drop-target {
+.mobile-drag-preview {
   position: absolute;
   inset-inline: 2px;
   z-index: 6;
   pointer-events: none;
-  border-top: 2px solid #358063;
+  border: 1px solid var(--green);
+  border-left-width: 3px;
+  border-radius: 7px;
   background: var(--green-soft);
-  color: var(--text-secondary);
+  color: var(--green);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
   font-size: 0.69rem;
   padding: 2px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mobile-drag-preview strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+}
+.mobile-drag-preview[data-invalid] {
+  background: var(--warm-soft);
+  color: light-dark(#864621, #ffd094);
+  border-color: currentColor;
 }
 .mobile-rail {
   position: sticky;

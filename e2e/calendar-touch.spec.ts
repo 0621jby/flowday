@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedState, type AppState } from "../src/modules/core/model";
 
 const title = "120 分钟的项目任务";
@@ -467,6 +467,115 @@ test.describe("mobile calendar", () => {
     await expect(
       page.locator(".mobile-segment").filter({ hasText: "周六项目任务" }),
     ).toContainText("09:00–10:00");
+  });
+
+  test("直接拖入、平移、改时长和移回待安排，只操作抓住的时段", async ({
+    page,
+    context,
+  }) => {
+    await prepare(page, (state) => {
+      state.tasks = [
+        { ...state.tasks[0], minutes: 90 },
+        { ...state.tasks[1], title: "保留的预约", date: "2026-11-26" },
+      ];
+      state.blocks = [
+        {
+          id: "first",
+          taskId: state.tasks[0].id,
+          date: "2026-11-26",
+          start: 540,
+          end: 600,
+        },
+        {
+          id: "fixed",
+          taskId: state.tasks[1].id,
+          date: "2026-11-26",
+          start: 720,
+          end: 750,
+          locked: true,
+        },
+      ];
+    });
+    const nav = page.getByRole("navigation", { name: "移动导航" });
+    await nav.getByRole("button", { name: "计划日历" }).tap();
+    const row = page
+      .locator(".mobile-rail .task-pool-list button")
+      .filter({ hasText: title });
+    const block = (time: string) =>
+      page.locator(".mobile-segment").filter({ hasText: time });
+    const client = await context.newCDPSession(page);
+    const point = async (locator: Locator, offset?: number) => {
+      const rect = (await locator.boundingBox())!;
+      return {
+        x: rect.x + rect.width / 2,
+        y: rect.y + (offset ?? rect.height / 2),
+      };
+    };
+    const drag = async (
+      from: { x: number; y: number },
+      to: typeof from,
+      cancel = false,
+    ) => {
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [from],
+      });
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [to],
+      });
+      await client.send("Input.dispatchTouchEvent", {
+        type: cancel ? "touchCancel" : "touchEnd",
+        touchPoints: [],
+      });
+    };
+    const shift = async (locator: Locator, dy: number, cancel = false) => {
+      const p = await point(locator);
+      await drag(p, { x: p.x, y: p.y + dy }, cancel);
+    };
+    await expect(row).toContainText("剩 30 分");
+    const slot = page.getByRole("button", {
+      name: "2026-11-26 10:00 新建任务",
+    });
+    await drag(await point(row), await point(slot, 2));
+    await expect(block("10:00–10:30")).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await shift(block("10:00–10:30"), 16);
+    await expect(block("10:15–10:45")).toBeVisible();
+    await shift(block("10:15–10:45").locator(".mobile-resize"), 16);
+    const moved = block("10:15–11:00");
+    await expect(moved).toBeVisible();
+    await shift(moved, 64, true);
+    await expect(page.locator(".mobile-drop-target")).toHaveCount(0);
+    await expect(moved).toBeVisible();
+    await shift(moved, 96);
+    await expect(
+      page.getByRole("status").filter({ hasText: "时间冲突" }),
+    ).toBeVisible();
+    await expect(moved).toBeVisible();
+    const rail = page.locator(".mobile-rail h2");
+    const locked = await point(block("12:00–12:30"));
+    await drag(locked, { x: (await point(rail)).x, y: locked.y });
+    await expect(block("12:00–12:30")).toBeVisible();
+    await moved.scrollIntoViewIfNeeded();
+    await drag(await point(moved), await point(rail));
+    await expect(row).toContainText("剩 30 分");
+    await expect(moved).toHaveCount(0);
+    await expect(block("09:00–10:00")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "撤销上次安排" }).tap();
+    await expect(moved).toBeVisible();
+    await drag(await point(moved), await point(rail));
+    await expect(moved).toHaveCount(0);
+    await drag(await point(block("09:00–10:00")), await point(rail));
+    await expect(row).toContainText("剩 90 分");
+    await page.reload();
+    await expect(
+      page.locator(".task-row").filter({ hasText: title }),
+    ).toHaveCount(1);
+    await nav.getByRole("button", { name: "计划日历" }).tap();
+    await expect(row).toContainText("剩 90 分");
+    await expect(page.locator(".mobile-segment")).toHaveCount(1);
   });
 
   test("the selected task stays visible during page scroll and its handle drops on the left timeline", async ({
