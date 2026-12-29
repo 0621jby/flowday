@@ -1,14 +1,25 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cloudData,
   type Account,
   type HistoryPage,
 } from "@/modules/cloud/client";
 import { HistoryList } from "./saas-controls";
-import type { GrowthComparison } from "@/modules/core/growth";
-import { wholeMinutes } from "@/modules/core/format";
-import { BookOpen, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  growthReport,
+  type GrowthComparison,
+  type GrowthPeriod,
+} from "@/modules/core/growth";
+import {
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Moon,
+  Sun,
+  Sunrise,
+} from "lucide-react";
 import {
   type AppState,
   type DoodleStroke,
@@ -25,6 +36,7 @@ const moods = [
   { emoji: "⛅", label: "平稳的一天" },
   { emoji: "☀", label: "状态不错" },
 ];
+const periodIcons = [BookOpen, Sunrise, Sun, Moon];
 export function ReviewJournal({
   state,
   cloud = false,
@@ -61,12 +73,9 @@ export function ReviewJournal({
   const [footprint, setFootprint] = useState<Footprint | null>(null);
   const [dayStats, setDayStats] = useState<{
     date: string;
-    completed: number;
-    focused: number;
-    repeatCompleted?: number;
-    repeatSkipped?: number;
-    habitGoals?: string[];
+    report: GrowthPeriod;
   }>();
+  const [period, setPeriod] = useState(0);
   const inFlight = useRef(false);
   const [baselineRevision, setBaselineRevision] = useState(state.revision);
   useEffect(() => {
@@ -79,15 +88,7 @@ export function ReviewJournal({
       zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
       .then((report) => {
-        if (active)
-          setDayStats({
-            date,
-            completed: report.current.completed,
-            focused: report.current.focusMinutes,
-            repeatCompleted: report.current.repeatCompleted,
-            repeatSkipped: report.current.repeatSkipped,
-            habitGoals: report.current.habitGoals,
-          });
+        if (active) setDayStats({ date, report: report.current });
       })
       .catch(() => {
         if (active) setDayStats(undefined);
@@ -166,6 +167,7 @@ export function ReviewJournal({
       }
     }
     setDate(next);
+    setPeriod(0);
     setText(review?.text ?? "");
     setMood(review?.mood ?? 2);
     setDrawing(review?.drawing ?? []);
@@ -225,52 +227,21 @@ export function ReviewJournal({
       );
     return ok;
   }
-  const dayEvents = account
-    ? []
-    : state.events.filter((event) => localDate(new Date(event.at)) === date);
-  const repeatIds = new Set(
-    dayEvents
-      .filter(
-        (event) =>
-          event.type === "complete" && event.taskId.startsWith("repeat:"),
-      )
-      .map((event) => event.taskId),
-  );
-  const habitGoalIds = new Set(
-    state.tasks
-      .filter((task) => repeatIds.has(task.id))
-      .map((task) => task.goalId),
-  );
-  const stats = account
-    ? dayStats?.date === date
-      ? dayStats
-      : undefined
-    : {
-        completed: dayEvents.filter((event) => event.type === "complete")
-          .length,
-        repeatCompleted: repeatIds.size,
-        habitGoals: state.goals
-          .filter((goal) => habitGoalIds.has(goal.id))
-          .slice(0, 3)
-          .map((goal) => goal.title),
-        repeatSkipped: new Set(
-          state.executionLog
-            ?.filter(
-              (event) =>
-                event.type === "abandon" &&
-                event.occurrence &&
-                localDate(new Date(event.at)) === date,
-            )
-            .map((event) => event.taskId),
-        ).size,
-        focused: wholeMinutes(
-          dayEvents.reduce(
-            (sum, event) =>
-              sum + (event.type === "focus" ? (event.seconds ?? 0) : 0),
-            0,
-          ),
-        ),
-      };
+  const report = useMemo(() => {
+    if (!historyVisible) return;
+    if (account) return dayStats?.date === date ? dayStats.report : undefined;
+    return growthReport(state, 1, date).current;
+  }, [state, date, account, dayStats, historyVisible]);
+  const stats = report && {
+    completed: report.completed,
+    focused: report.focusMinutes,
+    repeatCompleted: report.repeatCompleted,
+    habitGoals: report.habitGoals,
+    repeatSkipped: report.repeatSkipped,
+  };
+  const periods = report?.periods ?? [];
+  const selected = periods[period - 1] ?? report;
+  const PeriodIcon = periodIcons[period] ?? BookOpen;
   return (
     <>
       <section className="page-heading journal-heading">
@@ -421,33 +392,70 @@ export function ReviewJournal({
         </section>
         <aside>
           <section className="panel journal-summary">
-            <BookOpen size={22} />
-            <h2>{date === today ? "今日足迹" : "当日足迹"}</h2>
-            <p>
-              完成记录 <strong>{stats?.completed ?? "—"}</strong> 次
-            </p>
-            {!!stats?.repeatCompleted && (
+            <h2>
+              <PeriodIcon key={period} size={20} aria-hidden />
+              {date === today ? "今日足迹" : "当日足迹"}
+            </h2>
+            {periods.length === 3 && (
+              <div
+                className="journal-periods"
+                role="group"
+                aria-label="足迹时段"
+              >
+                <span
+                  aria-hidden
+                  style={{ transform: `translateX(${period * 100}%)` }}
+                />
+                {["全天", ...periods.map((slot) => slot.label)].map(
+                  (label, index) => (
+                    <button
+                      type="button"
+                      key={label}
+                      aria-pressed={period === index}
+                      onClick={() => setPeriod(index)}
+                    >
+                      {label}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+            <div aria-live="polite" aria-atomic="true">
+              <div className="journal-metrics" key={period}>
+                <p>
+                  完成记录{" "}
+                  <strong>
+                    {selected?.completed ?? "—"} <span>次</span>
+                  </strong>
+                </p>
+                <p>
+                  已记录专注{" "}
+                  <strong
+                    className="journal-focus-duration"
+                    title={selected && `${selected.focusMinutes} 分钟`}
+                  >
+                    {selected ? (
+                      <DurationText minutes={selected.focusMinutes} />
+                    ) : (
+                      "—"
+                    )}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            {!period && !!stats?.repeatCompleted && (
               <p>
                 重复行动打卡 <strong>{stats.repeatCompleted}</strong> 次
               </p>
             )}
-            {!!stats?.habitGoals?.length && (
+            {!period && !!stats?.habitGoals?.length && (
               <p>{stats.habitGoals.join(" · ")}</p>
             )}
-            {!!stats?.repeatSkipped && (
+            {!period && !!stats?.repeatSkipped && (
               <p>
                 跳过重复行动 <strong>{stats.repeatSkipped}</strong> 次
               </p>
             )}
-            <p>
-              已记录专注{" "}
-              <strong
-                className="journal-focus-duration"
-                title={stats && `${stats.focused} 分钟`}
-              >
-                {stats ? <DurationText minutes={stats.focused} /> : "—"}
-              </strong>
-            </p>
             <button
               type="button"
               className="button secondary"

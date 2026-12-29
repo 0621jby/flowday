@@ -5,6 +5,7 @@ import { clockTime } from "@/modules/planning/scheduler";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import { parseDay } from "@/modules/planning/calendar";
 import type { CalendarProps } from "./planning-calendar";
+import { TaskPhoto } from "./workspace/task-photos";
 
 type Block = AppState["blocks"][number];
 export function MobileAgenda({
@@ -73,17 +74,20 @@ export function MobileAgenda({
                   <time>{clockTime(entry.end)}</time>
                 </span>
                 {"taskId" in entry ? (
-                  <button
-                    type="button"
-                    className={`agenda-block ${task?.priority ?? ""}`}
-                    onClick={() => onEditBlock(entry)}
-                  >
-                    <span>{task?.title ?? "已预约任务"}</span>
-                    {entry.locked && (
-                      <LockKeyhole aria-label="已锁定" size={14} />
-                    )}
-                    <ChevronRight size={15} />
-                  </button>
+                  <div className="agenda-photo-row">
+                    <button
+                      type="button"
+                      className={`agenda-block ${task?.priority ?? ""}`}
+                      onClick={() => onEditBlock(entry)}
+                    >
+                      <span>{task?.title ?? "已预约任务"}</span>
+                      {entry.locked && (
+                        <LockKeyhole aria-label="已锁定" size={14} />
+                      )}
+                      <ChevronRight size={15} />
+                    </button>
+                    {task && <TaskPhoto task={task} calendar />}
+                  </div>
                 ) : (
                   <div className="agenda-block fixed">
                     <Clock3 size={14} />
@@ -102,19 +106,21 @@ export function MobileAgenda({
         <section>
           <h3>未定时间 · {todo.length}</h3>
           {todo.map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              className="agenda-task"
-              onClick={() => onEditTask(task)}
-            >
-              <i
-                className={`dot ${task.priority === "high" ? "orange" : task.priority === "medium" ? "blue" : "green"}`}
-              />
-              <span>{task.title}</span>
-              <small>{task.minutes} 分钟</small>
-              <ChevronRight size={15} />
-            </button>
+            <div className="agenda-photo-row" key={task.id}>
+              <button
+                type="button"
+                className="agenda-task"
+                onClick={() => onEditTask(task)}
+              >
+                <i
+                  className={`dot ${task.priority === "high" ? "orange" : task.priority === "medium" ? "blue" : "green"}`}
+                />
+                <span>{task.title}</span>
+                <small>{task.minutes} 分钟</small>
+                <ChevronRight size={15} />
+              </button>
+              <TaskPhoto task={task} calendar />
+            </div>
           ))}
         </section>
       )}
@@ -122,15 +128,17 @@ export function MobileAgenda({
         <section aria-label="当天已完成">
           <h3>当天已完成（{done.length} 项）</h3>
           {done.map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              className="agenda-task done"
-              onClick={() => onEditTask(task)}
-            >
-              <Check size={15} />
-              <span>{task.title}</span>
-            </button>
+            <div className="agenda-photo-row" key={task.id}>
+              <button
+                type="button"
+                className="agenda-task done"
+                onClick={() => onEditTask(task)}
+              >
+                <Check size={15} />
+                <span>{task.title}</span>
+              </button>
+              <TaskPhoto task={task} calendar />
+            </div>
           ))}
         </section>
       )}

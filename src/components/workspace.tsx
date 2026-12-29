@@ -117,6 +117,12 @@ import { TaskForm } from "./workspace/task-form";
 import { GoalForm } from "./workspace/goal-form";
 import { GoalsView } from "./workspace/goals-view";
 import { SettingsForm } from "./workspace/settings-form";
+import {
+  PhotoRetention,
+  PhotoSettings,
+  TaskPhoto,
+  TaskPhotosProvider,
+} from "./workspace/task-photos";
 import { InstallFlowDay } from "./pwa";
 // These views need to work even if the network drops just after opening today.
 import { PlanningCalendar } from "./planning-calendar";
@@ -150,9 +156,11 @@ export function Workspace({
   const {
     state,
     calendarState,
-    calendarDraft,
-    calendarSyncing,
+    batch,
+    batchFailure,
+    syncing,
     updateCalendar,
+    updateFast,
     update,
     error,
     setError,
@@ -390,6 +398,29 @@ export function Workspace({
     () => taskGroups(visibleTasks, taskOrder, today),
     [visibleTasks, taskOrder, today],
   );
+  // Keep the target under the pointer while checking several items. Only
+  // grouping/filtering waits for a pause, never the checkmark or the counts.
+  const [heldRows, setHeldRows] = useState<{
+    today: Task[];
+    sections: typeof taskSections;
+    heroHeight?: number;
+    heights: Map<string, number>;
+  } | null>(null);
+  useEffect(() => {
+    if (!heldRows) return;
+    const timer = window.setTimeout(() => setHeldRows(null), 600);
+    return () => window.clearTimeout(timer);
+  }, [heldRows]);
+  useEffect(() => {
+    setHeldRows(null);
+  }, [view, filter, taskOrder, goalFilter, query, today, editor]);
+  const currentRows = useMemo(
+    () =>
+      heldRows &&
+      new Map([...(tasks ?? []), ...todayTasks].map((t) => [t.id, t])),
+    [heldRows, tasks, todayTasks],
+  );
+  const shownSections = heldRows?.sections ?? taskSections;
   const goalsById = useMemo(
     () => new Map(state?.goals.map((g) => [g.id, g])),
     [state?.goals],
@@ -496,7 +527,7 @@ export function Workspace({
   async function moveOverdue(selected: Task[], when: "today" | "tomorrow") {
     const snapshot = new Map(selected.map((task) => [task.id, task.date]));
     const date = when === "today" ? today : addDays(today, 1);
-    return commit(
+    return commitFast(
       (workspace) => {
         const movable = new Set(
           overdueForToday(workspace)
@@ -516,6 +547,7 @@ export function Workspace({
     );
   }
   async function quickAdd(input: ReturnType<typeof parseQuickTaskInput>) {
+    setHeldRows(null);
     const id = uid();
     const task: Task = {
       id,
@@ -532,8 +564,8 @@ export function Workspace({
         execution: { recurrence: { ...input.repeat, seriesId: id } },
       }),
     };
-    if (account) return queueTask(task);
-    return commit(
+    if (account && !navigator.onLine) return queueTask(task);
+    return commitFast(
       (workspace) => ({ ...workspace, tasks: [...workspace.tasks, task] }),
       "新任务已添加",
     );
@@ -549,30 +581,36 @@ export function Workspace({
     }
     return false;
   }
-  async function finishTask(task: Task, kind: "stop" | "complete") {
+  function commitFast(change: (s: AppState) => AppState, message?: string) {
+    return updateFast(change, message ? () => notify(message) : undefined);
+  }
+  function finishTask(task: Task, kind: "stop" | "complete") {
     const at = Date.now();
     const seconds = session?.taskId === task.id ? focusSeconds(session, at) : 0;
-    if (!(await commit((s) => executionCommand(s, task.id, kind, at))))
-      return false;
-    setToast({
-      kind,
-      seconds,
-      previousStage: stageForFocus(plantDay),
-      title: task.title,
-      forToday:
-        task.date === localDate(new Date(at)) &&
-        todayTasks.some((t) => t.id === task.id),
-    });
-    return true;
+    return updateFast(
+      (s) => executionCommand(s, task.id, kind, at),
+      () =>
+        setToast({
+          kind,
+          seconds,
+          previousStage: stageForFocus(plantDay),
+          title: task.title,
+          forToday:
+            task.date === localDate(new Date(at)) &&
+            todayTasks.some((t) => t.id === task.id),
+        }),
+    );
   }
   function toggleTask(task: Task) {
+    // An earlier celebration should disappear immediately on a new toggle.
+    setToast("");
     const command = task.execution?.abandonedAt
       ? "restore"
       : task.status === "done"
         ? "reopen"
         : "complete";
     if (command === "complete") return finishTask(task, command);
-    return commit(
+    return commitFast(
       (s) => executionCommand(s, task.id, command),
       "任务已重新打开",
     );
@@ -585,7 +623,7 @@ export function Workspace({
     }
     if (
       !session &&
-      !(await commit((s) => executionCommand(s, task.id, "start")))
+      !(await commitFast((s) => executionCommand(s, task.id, "start")))
     )
       return;
     setFocusOpen(true);
@@ -612,7 +650,8 @@ export function Workspace({
     setGoalFilter(null);
     setQuery("");
   }
-  const renderTaskRow = (task: Task, compact = false) => {
+  const renderTaskRow = (row: Task, compact = false) => {
+    const task = currentRows?.get(row.id) ?? row;
     const goal = goalOf(task);
     const phase = taskPhase(state, task, today);
     const schedule = timesByTask.get(task.id);
@@ -620,6 +659,8 @@ export function Workspace({
       <div
         key={task.id}
         className={`task-row ${task.status === "done" ? "is-done" : ""}`}
+        data-hold={heldRows?.heights.has(task.id) || undefined}
+        style={{ height: heldRows?.heights.get(task.id) }}
       >
         {task.execution?.recurrence ? (
           <span aria-hidden="true" className="task-check repeat-symbol">
@@ -629,7 +670,24 @@ export function Workspace({
           <button
             className="task-check"
             disabled={pendingTaskIds.has(task.id)}
-            onClick={() => toggleTask(task)}
+            onClick={(event) => {
+              const button = event.currentTarget;
+              const rowHeight =
+                button.parentElement!.getBoundingClientRect().height;
+              const heroHeight =
+                heldRows?.heroHeight ??
+                button
+                  .closest(".main-column")
+                  ?.querySelector(".focus-hero")
+                  ?.getBoundingClientRect().height;
+              setHeldRows({
+                today: heldRows?.today ?? todayTasks,
+                sections: shownSections,
+                heights: new Map(heldRows?.heights).set(task.id, rowHeight),
+                heroHeight,
+              });
+              void toggleTask(task);
+            }}
             aria-label={
               task.execution?.abandonedAt
                 ? `恢复 ${task.title}`
@@ -694,6 +752,7 @@ export function Workspace({
             )}
           </span>
         </button>
+        <TaskPhoto task={task} />
         {task.status !== "done" && (
           <span
             className={`priority ${task.priority}`}
@@ -718,6 +777,24 @@ export function Workspace({
     );
   };
   const activeTab = mobileItems.findIndex((item) => item.id === view);
+  const linkedTaskIds = deletingGoal
+    ? state.tasks
+        .filter((t) => t.goalId === deletingGoal.id)
+        .map((task) => task.id)
+    : [];
+  function syncLabel() {
+    if (saving) return "正在保存…";
+    if (account && !online) return batch ? "离线待同步" : "离线 · 未同步";
+    if (batchFailure === "rejected") return "未保存";
+    if (batchFailure) return "待确认";
+    if (syncing) return "同步中…";
+    if (batch) return batch.kind === "calendar" ? "安排待同步" : "同步中…";
+    if (error || syncIssue || pending) return "请检查保存状态";
+    if (!account) return "本地已保存";
+    if (taskDrafts.length)
+      return taskSyncError ? "有任务待同步" : "同步任务中…";
+    return "云端已同步";
+  }
   const heading = {
     today: "我的一天",
     tasks: "所有任务",
@@ -727,8 +804,13 @@ export function Workspace({
     insights: "数据洞察",
     settings: "个人设置",
   }[view];
+  const photoOwner = account
+    ? `account:${account.id}`
+    : tryMode
+      ? "try"
+      : "local";
   return (
-    <>
+    <TaskPhotosProvider key={photoOwner} owner={photoOwner} notify={notify}>
       {saving && (
         <div className="cloud-saving" role="status">
           正在保存，请稍候…
@@ -781,7 +863,7 @@ export function Workspace({
               aria-haspopup="dialog"
               onClick={openCoach}
             >
-              <CoachFlower /> AI 教练
+              <CoachFlower companion /> AI 教练
             </button>
           )}
           <div className="sidebar-bottom">
@@ -825,7 +907,7 @@ export function Workspace({
             <div className="topbar-actions">
               <span
                 className="local-badge"
-                data-calendar-sync={calendarDraft || undefined}
+                data-background-sync={batch ? "" : undefined}
                 data-session-expired={sessionExpired || undefined}
               >
                 <span aria-hidden="true" />
@@ -839,27 +921,7 @@ export function Workspace({
                     登录已失效
                   </a>
                 ) : (
-                  <span className="sync-label">
-                    {saving
-                      ? "正在保存…"
-                      : account && !online
-                        ? "离线 · 未同步"
-                        : error || syncIssue
-                          ? "请检查保存状态"
-                          : calendarSyncing
-                            ? "同步中…"
-                            : calendarDraft
-                              ? "安排待同步"
-                              : pending
-                                ? "请检查保存状态"
-                                : account
-                                  ? taskDrafts.length
-                                    ? online && !taskSyncError
-                                      ? "同步任务中…"
-                                      : "有任务待同步"
-                                    : "云端已同步"
-                                  : "本地已保存"}
-                  </span>
+                  <span className="sync-label">{syncLabel()}</span>
                 )}
               </span>
               <button
@@ -992,7 +1054,7 @@ export function Workspace({
             )}
             {account &&
               (syncIssue ||
-                (pending && (!calendarDraft || !online || error))) && (
+                (pending && (!batch || !online || batchFailure))) && (
                 <section
                   className="soft-note execution-load"
                   aria-label="云端保存状态"
@@ -1001,9 +1063,11 @@ export function Workspace({
                     {conflict
                       ? "检测到云端版本冲突。可以导出未保存变更，再同步云端。"
                       : pending
-                        ? online
-                          ? "有一笔保存尚待确认。"
-                          : "待保存的更改已保留在此窗口，联网后会重试。"
+                        ? batchFailure === "rejected"
+                          ? "更改未保存，已恢复上次确认的内容。"
+                          : online
+                            ? "有一笔保存尚待确认。"
+                            : "待保存的更改已保留在此窗口，联网后会重试。"
                         : "自动同步暂未连接，当前保留最近一次读取的数据。"}
                   </span>
                   {!pending && online && syncIssue && (
@@ -1020,7 +1084,7 @@ export function Workspace({
                       <button
                         type="button"
                         className="button secondary"
-                        disabled={!online || conflict || calendarSyncing}
+                        disabled={!online || conflict || syncing}
                         onClick={() => void retry()}
                       >
                         重试这笔保存
@@ -1040,7 +1104,7 @@ export function Workspace({
                       <button
                         type="button"
                         className="text-button"
-                        disabled={calendarSyncing}
+                        disabled={syncing}
                         onClick={() => {
                           if (
                             window.confirm(
@@ -1134,9 +1198,11 @@ export function Workspace({
                 state={state}
                 now={now}
                 today={today}
-                todayTasks={todayTasks}
+                todayTasks={heldRows?.today ?? todayTasks}
+                heroHeight={heldRows?.heroHeight}
                 pendingToday={pendingToday}
                 doneToday={doneToday}
+                pendingTaskIds={pendingTaskIds}
                 topTask={topTask}
                 topGoal={topTask && goalOf(topTask)}
                 sessionTask={sessionTask}
@@ -1237,9 +1303,9 @@ export function Workspace({
                       <option value="priority">按优先级</option>
                     </select>
                   </div>
-                  {taskSections.map((section) => (
+                  {shownSections.map((section) => (
                     <div className="task-section" key={section.label}>
-                      {taskSections.length > 1 && (
+                      {shownSections.length > 1 && (
                         <h2>
                           {section.label}
                           <span>{section.tasks.length}</span>
@@ -1248,7 +1314,7 @@ export function Workspace({
                       {section.tasks.map((task) => renderTaskRow(task))}
                     </div>
                   ))}
-                  {!visibleTasks.length && (
+                  {!shownSections.length && (
                     <WorkspaceEmpty
                       title="没有找到任务"
                       detail="试试其他关键词，或者添加一件新的小事。"
@@ -1430,11 +1496,13 @@ export function Workspace({
                 <GrowthPreferences
                   state={state}
                   update={update}
+                  updateSchedule={(change) => updateFast(change)}
                   personalization={access?.personalization}
                 />
                 <section className="panel integration-panel">
                   <ThemeControl />
                 </section>
+                <PhotoSettings tasks={state.tasks} />
                 <SettingsForm
                   state={state}
                   onSave={(settings) =>
@@ -1496,7 +1564,7 @@ export function Workspace({
               title="AI 教练"
               onClick={openCoach}
             >
-              <CoachFlower />
+              <CoachFlower companion />
             </button>
           )}
         </nav>
@@ -1544,7 +1612,7 @@ export function Workspace({
             <FixedTimeSettings
               date={newTask.date}
               entries={state.fixedTimes ?? []}
-              update={update}
+              update={(change) => updateFast(change)}
               createOnly
               onClose={() => setFixedEventOpen(false)}
             />
@@ -1619,12 +1687,15 @@ export function Workspace({
                   : undefined
               }
               onSave={async (task, scope) => {
-                if (editor === "new" && account) {
+                if (editor === "new" && account && !navigator.onLine) {
                   if (queueTask(task)) setEditor(null);
                   return;
                 }
+                // Keep an offline edit form open until the user has a receipt.
+                const saveTask =
+                  account && !navigator.onLine && !batch ? commit : commitFast;
                 if (
-                  await commit(
+                  await saveTask(
                     (s) => {
                       if (editor !== "new" && editor.execution?.occurrence)
                         s = materializeOccurrence(s, task.id, today);
@@ -1731,7 +1802,7 @@ export function Workspace({
                   className="button secondary"
                   onClick={async () => {
                     if (
-                      await commit(
+                      await commitFast(
                         (workspace) =>
                           executionCommand(workspace, editor.id, "abandon"),
                         "已跳过本次",
@@ -1751,7 +1822,7 @@ export function Workspace({
                   account={account}
                   state={state}
                   task={state.tasks.find((t) => t.id === editor.id) ?? editor}
-                  update={update}
+                  update={(change) => updateFast(change)}
                   onPlan={() => {
                     setEditor(null);
                     openAdaptive(editor.id);
@@ -1790,7 +1861,7 @@ export function Workspace({
                 }}
                 onSave={async (title, description, targetDate, status) => {
                   if (
-                    await commit((s) => {
+                    await commitFast((s) => {
                       const current = s.goals.find(
                         (g) => g.id === editingGoal.id,
                       );
@@ -1822,11 +1893,7 @@ export function Workspace({
                 <p className="dialog-description">
                   确认删除「{deletingGoal.title}
                   」？此操作无法撤销。请选择如何处理关联的{" "}
-                  {
-                    state.tasks.filter((t) => t.goalId === deletingGoal.id)
-                      .length
-                  }{" "}
-                  项任务（含已完成任务）。
+                  {linkedTaskIds.length} 项任务（含已完成任务）。
                 </p>
                 <fieldset className="goal-delete-options">
                   <legend>关联任务如何处理？</legend>
@@ -1854,6 +1921,7 @@ export function Workspace({
                     ? "关联任务和时间块将一并删除，历史执行记录仍保留。"
                     : "只删除目标，任务、日期、时间安排和执行记录都会保留。"}
                 </p>
+                {deleteGoalTasks && <PhotoRetention taskIds={linkedTaskIds} />}
                 <div className="form-footer">
                   <button
                     autoFocus
@@ -1901,7 +1969,7 @@ export function Workspace({
             <GoalForm
               onSave={async (title, description, targetDate) => {
                 if (
-                  await commit(
+                  await commitFast(
                     (s) => ({
                       ...s,
                       goals: [
@@ -1934,6 +2002,7 @@ export function Workspace({
               「{deleteTask.title}
               」将从任务列表和计划中移除。历史执行事件会保留，其他任务和拆分步骤不会随之删除。
             </p>
+            <PhotoRetention taskIds={[deleteTask.id]} />
             <div className="form-footer">
               <button
                 className="button secondary"
@@ -1949,7 +2018,7 @@ export function Workspace({
                     return;
                   }
                   if (
-                    await commit(
+                    await commitFast(
                       (s) => ({
                         ...s,
                         tasks: removeTaskLinks(
@@ -2068,7 +2137,7 @@ export function Workspace({
                       obstacle,
                     );
                     if (
-                      await commit(
+                      await commitFast(
                         (s) => ({
                           ...s,
                           tasks: [
@@ -2121,14 +2190,19 @@ export function Workspace({
             }}
           >
             <AdaptivePanel
-              state={state}
+              state={calendarState ?? state}
+              coachState={state}
               account={account}
               taskId={adaptiveTask}
               update={update}
-              onSaved={() => {
-                setAdaptiveOpen(false);
-                notify("调整后的计划已保存");
-              }}
+              updateSchedule={(change) =>
+                updateFast(
+                  change,
+                  () => notify("调整后的计划已保存"),
+                  "calendar",
+                )
+              }
+              onSaved={() => setAdaptiveOpen(false)}
             />
           </Modal>
         )}
@@ -2143,7 +2217,7 @@ export function Workspace({
               if (!saving) setFocusOpen(false);
             }}
             onToggle={() =>
-              void commit((workspace) =>
+              void commitFast((workspace) =>
                 executionCommand(
                   workspace,
                   sessionTask.id,
@@ -2158,7 +2232,7 @@ export function Workspace({
           />
         )}
       </div>
-    </>
+    </TaskPhotosProvider>
   );
 }
 function PageHeading({

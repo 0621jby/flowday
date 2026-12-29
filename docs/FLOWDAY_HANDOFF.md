@@ -1,6 +1,19 @@
 # FlowDay 项目交接
 
-更新于 2026-12-28。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
+更新于 2026-12-29。工作目录为 `D:\Program\gpt\清单`，当前分支为 `codex/task-first-calendar`，远端为私有仓库 `0621jby/flowday`。
+
+## 12 月 29 日节奏互动和任务照片
+
+- 目标进度条直接显示实际比例。回到目标页时复用当前账号、同一版本的计数，同时重新核对云端进度。点击“今天的节奏”可筛选 15 分钟内的待办并开始专注。小花与盆栽支持多种回应，动效跟随系统偏好。
+- 每日复盘可切换全天、上午、下午和晚上。足迹卡仍生成全天数据。分时统计沿用现有的一日成长报告，不新增请求。
+- [任务照片](../src/components/workspace/task-photos.tsx)仅保存在当前浏览器的 [IndexedDB](../src/modules/core/task-photos.ts)，按账号和任务编号隔离。每个任务一张，原图压缩到长边不超过 1920 像素，另存 96 像素缩略图。任务和日历共用照片，图片不进入工作区同步、AI 或备份。基础设置可分别控制入口和日历缩略图，并管理已删除任务留下的照片。清除网站数据会丢失本机照片。
+- 本地类型检查和生产构建通过，185 项单元与接口测试、83 项浏览器测试全部通过。[互动和照片测试](../e2e/companions-photos.spec.ts)覆盖移动、拉伸、拖出后点按、图片损坏、存储不可用、跨标签页和单独移除照片。[模拟账号测试](../e2e/pwa-cloud.spec.ts)验证同编号任务的照片隔离、照片偏好和目标进度。使用本地 Chrome 模拟触屏，未连接真实账号。
+
+## 12 月 29 日连续操作与后台保存
+
+- 勾选、取消、任务增删改、专注和日历安排在本地暂存后立即显示。对勾和统计随点击更新，任务位置等最后一次点击过去 600 毫秒再调整，避免连续操作点到别的行。
+- [工作区](../src/modules/core/use-workspace.ts)按账户将未确认的增量保存在当前标签页。[保存队列](../src/modules/cloud/save-queue.ts)保持已提交的请求不变，把等待期间的操作合成下一笔。自己的保存回执不打断拖动、撤销和排程预览。服务端版本检查、回执和数据库结构沿用现有实现。
+- [队列测试](../tests/save-queue.test.ts)与[模拟云端回归](../e2e/pwa-cloud.spec.ts)覆盖连续点击、触屏拖动、丢失回执、离线重连、版本冲突和登录失效。手机操作使用本地 Chrome 模拟，未测正式数据库延迟。
 
 ## 12 月 28 日手机日历拖动
 
@@ -38,7 +51,7 @@
 | 查看此前重构和验收记录 | [重构与验收报告](FLOWDAY_REFACTOR_REPORT.md) |
 | 调整教练与模型输入 | [教练界面](../src/components/ai-coach.tsx)、[会话状态](../src/components/coach/use-coach.ts)、[模型请求](../src/modules/coach/provider.ts)、[预览校验](../src/modules/coach/proposal.ts) |
 | 修改日历 | [桌面日历](../src/components/planning-calendar.tsx)、[移动日历](../src/components/mobile-calendar.tsx)、[样式](../src/components/calendar.css)、[排程规则](../src/modules/planning/calendar.ts) |
-| 维护保存、同步和冲突 | [工作区状态](../src/modules/core/use-workspace.ts)、[增量协议](../src/modules/cloud/delta.ts)、[工作区 API](../src/app/api/workspace/route.ts) |
+| 维护保存、同步和冲突 | [工作区状态](../src/modules/core/use-workspace.ts)、[保存队列](../src/modules/cloud/save-queue.ts)、[增量协议](../src/modules/cloud/delta.ts)、[工作区 API](../src/app/api/workspace/route.ts) |
 | 本地运行 | 项目根目录执行 `npm ci` 和 `npm run dev`，打开 [本地站点](http://127.0.0.1:3100/) |
 | 验证与发布 | 执行 `npm test`、`npm run build` 和 `npm run test:e2e`。需上线时对照 [部署说明](19-aliyun-deploy.md)，通过 GitHub Actions 构建镜像，等待 ECS 拉取后核对 release |
 

@@ -4,6 +4,7 @@ import "./calendar.css";
 import { calendarTasksByDay } from "@/modules/planning/agenda";
 import { MobileCalendar } from "./mobile-calendar";
 import { CalendarCompleted } from "./calendar-completed";
+import { TaskPhoto } from "./workspace/task-photos";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { CalendarTaskPool } from "./calendar-task-pool";
 import { isPending } from "@/modules/core/execution";
@@ -1063,6 +1064,7 @@ function DesktopCalendar({
                               {elapsedBlock && " · 已过"}
                             </small>
                           </button>
+                          <TaskPhoto task={task} calendar />
                           {!block.locked &&
                             state.session?.taskId !== task.id && (
                               <button

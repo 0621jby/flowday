@@ -30,8 +30,10 @@ export function TodayView({
   now,
   today,
   todayTasks,
+  heroHeight,
   pendingToday,
   doneToday,
+  pendingTaskIds,
   topTask,
   topGoal,
   sessionTask,
@@ -60,8 +62,10 @@ export function TodayView({
   now: number;
   today: string;
   todayTasks: Task[];
+  heroHeight?: number;
   pendingToday: Task[];
   doneToday: Task[];
+  pendingTaskIds: Set<string>;
   topTask?: Task;
   topGoal?: Goal;
   sessionTask?: Task;
@@ -129,7 +133,11 @@ export function TodayView({
       </section>
       <div className="dashboard-grid">
         <div className="main-column">
-          <section className="focus-hero">
+          <section
+            className="focus-hero"
+            data-hold={heroHeight ? "" : undefined}
+            style={{ height: heroHeight }}
+          >
             <ForestLandscape />
             <div className="hero-top">
               <span>
@@ -280,10 +288,13 @@ export function TodayView({
         <aside className="right-column">
           <DailyRhythm
             capacity={executionLoad.capacity}
-            completed={doneToday.length}
+            completedTasks={doneToday}
+            pendingTasks={pendingToday}
+            pendingTaskIds={pendingTaskIds}
+            startTask={startTask}
+            sessionId={sessionTask?.id}
             focusMinutes={focusMinutes}
             plannedMinutes={plannedMinutes}
-            taskCount={todayTasks.length}
           />
           <section className="coach-card">
             <div className="coach-title">

@@ -52,21 +52,88 @@
   color: var(--muted);
 }
 .journal-summary h2 {
-  margin: 15px 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  margin: 0 0 16px;
+}
+.journal-summary h2 svg {
+  color: var(--green);
+}
+.journal-periods {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+.journal-periods span {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 4);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-paper);
+}
+.journal-periods button {
+  position: relative;
+  min-height: 36px;
+  padding: 0;
+  font-size: 13px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 10px;
+}
+.journal-periods button[aria-pressed="true"] {
+  color: var(--green);
+  font-weight: 650;
 }
 .journal-summary p {
   margin: 12px 0;
   font-size: 12px;
 }
 .journal-summary strong {
-  font-size: 26px;
-  color: var(--muted);
-  font-weight: 500;
-  margin-right: 8px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.journal-metrics {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  margin-top: 6px;
+}
+.journal-metrics p + p {
+  border-left: 1px solid var(--border);
+  padding-left: 14px;
+}
+.journal-metrics strong {
+  display: block;
+  margin-top: 7px;
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 600;
+}
+.journal-metrics p:first-child span {
+  font-size: 13px;
 }
 .journal-summary .journal-focus-duration {
-  font-size: clamp(17px, 1.7vw, 23px);
-  margin-right: 0;
+  font-size: clamp(16px, 1.5vw, 20px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .journal-periods span {
+    transition: transform 300ms var(--ease-paper);
+  }
+  .journal-summary h2 svg,
+  .journal-metrics {
+    animation: footprint-reveal 280ms var(--ease-paper);
+  }
+}
+@keyframes footprint-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
 }
 .journal-summary small {
   font-size: 10px;

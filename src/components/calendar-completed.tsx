@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { localDate, type Task } from "@/modules/core/model";
+import { TaskPhoto } from "./workspace/task-photos";
 
 export function completedOn(task: Task, day: string) {
   return (
@@ -34,6 +35,7 @@ export function CalendarCompleted({
               <Check size={14} />
               {task.title}
             </button>
+            <TaskPhoto task={task} calendar />
           </li>
         ))}
       </ul>

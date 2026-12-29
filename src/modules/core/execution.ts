@@ -233,10 +233,20 @@ export function recordPlanChanges(
   next: AppState,
   now = Date.now(),
 ) {
+  // Desktop calendar previews can share the confirmed log. Appending to it
+  // would also change the baseline and hide the new entry from the delta.
+  if (next.executionLog === before.executionLog)
+    next = { ...next, executionLog: next.executionLog?.slice() };
   const oldTasks = new Map(before.tasks.map((t) => [t.id, t]));
   const originalDates = new Set(
     before.blocks.map((b) => JSON.stringify([b.taskId, b.date])),
   );
+  const datesByTask = new Map<string, Set<string>>();
+  for (const block of next.blocks) {
+    const dates = datesByTask.get(block.taskId) ?? new Set<string>();
+    dates.add(block.date);
+    datesByTask.set(block.taskId, dates);
+  }
   const commitments = new Set(
     next.executionLog
       ?.filter((e) => e.type === "commit")
@@ -247,10 +257,10 @@ export function recordPlanChanges(
     const old = oldTasks.get(task.id);
     if (old?.date && task.date > old.date)
       record(next, task, "defer", now, { from: old.date, to: task.date });
-    for (const block of next.blocks.filter((b) => b.taskId === task.id)) {
-      const key = JSON.stringify([task.id, block.date]);
+    for (const date of datesByTask.get(task.id) ?? []) {
+      const key = JSON.stringify([task.id, date]);
       if (originalDates.has(key) || commitments.has(key)) continue;
-      record(next, task, "commit", now, { to: block.date });
+      record(next, task, "commit", now, { to: date });
       commitments.add(key);
     }
   }

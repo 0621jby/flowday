@@ -1,5 +1,6 @@
 import { taskSchema, type AppState, type Task } from "../core/model";
 import { CloudError, loadCloud, patchCloud, type Account } from "./client";
+import type { DeltaRequest } from "./delta";
 
 export function taskDraftPrefix(account: Account) {
   return `flowday.task-outbox.${account.id}.`;
@@ -32,25 +33,30 @@ export function withTaskDrafts(state: AppState, drafts: Task[]): AppState {
   };
 }
 
+// The task ID doubles as the receipt ID, including on reload after a lost reply.
+export function taskDraftRequest(base: AppState, task: Task): DeltaRequest {
+  return {
+    revision: base.revision,
+    mutationId: task.id,
+    changes: { tasks: { put: [task], remove: [] } },
+  };
+}
+
 export async function sendTaskDraft(
   account: Account,
   base: AppState,
   task: Task,
   adopt: (latest: AppState) => void,
 ) {
-  const changes = { tasks: { put: [task], remove: [] } };
   for (let attempt = 0; attempt < 2; attempt++) {
-    // The task ID doubles as the receipt ID. Repeated requests carry identical data.
-    if (base.tasks.some((existing) => existing.id === task.id)) return;
+    if (base.tasks.some((existing) => existing.id === task.id)) return false;
     try {
-      const receipt = await patchCloud(account, {
-        revision: base.revision,
-        mutationId: task.id,
-        changes,
-      });
-      adopt(
+      const receipt = await patchCloud(account, taskDraftRequest(base, task));
+      const exact =
         receipt.revision === receipt.savedRevision &&
-          receipt.savedRevision === base.revision + 1
+        receipt.savedRevision === base.revision + 1;
+      adopt(
+        exact
           ? {
               ...base,
               tasks: [...base.tasks, task],
@@ -58,7 +64,9 @@ export async function sendTaskDraft(
             }
           : await loadCloud(account),
       );
-      return;
+      // The standalone create can be retried on a fresh baseline. Subsequent
+      // edits may only follow the exact revision seen by the user.
+      return exact && attempt === 0;
     } catch (error) {
       if (!(error instanceof CloudError) || error.status !== 409 || attempt > 0)
         throw error;
@@ -66,4 +74,5 @@ export async function sendTaskDraft(
       adopt(base);
     }
   }
+  return false;
 }

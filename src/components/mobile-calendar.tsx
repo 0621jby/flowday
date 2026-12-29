@@ -1,5 +1,6 @@
 "use client";
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -7,6 +8,7 @@ import {
   type FormEvent,
   type ButtonHTMLAttributes,
 } from "react";
+import { TaskPhoto } from "./workspace/task-photos";
 import {
   CalendarPlus,
   ChevronDown,
@@ -636,6 +638,7 @@ export function MobileCalendar({
         <div className="agenda-switch" role="group" aria-label="日历视图">
           <button
             type="button"
+            {...postDragTap}
             aria-pressed={!agenda}
             onClick={() => setAgenda(false)}
           >
@@ -643,6 +646,7 @@ export function MobileCalendar({
           </button>
           <button
             type="button"
+            {...postDragTap}
             aria-pressed={agenda}
             onClick={() => setAgenda(true)}
           >
@@ -835,48 +839,56 @@ export function MobileCalendar({
                       !block.locked &&
                       isPending(task) &&
                       state.session?.taskId !== task.id;
+                    const slot = {
+                      top: pos(block.start),
+                      height: pos(block.end) - pos(block.start),
+                    };
                     return (
-                      <button
-                        type="button"
-                        className={`mobile-segment ${block.end - block.start <= 30 ? "event-compact " : ""}${task.priority}${elapsed ? " is-elapsed" : ""}`}
-                        key={blockKey(block)}
-                        data-movable={movable || undefined}
-                        onPointerDown={
-                          movable && !busy
-                            ? (event) => {
-                                const resize = (
-                                  event.target as Element
-                                ).closest(".mobile-resize");
-                                drag.start(event, {
-                                  kind: resize ? "resize" : "move",
-                                  block,
-                                });
-                              }
-                            : undefined
-                        }
-                        data-short={block.end - block.start < 25 || undefined}
-                        style={{
-                          top: pos(block.start),
-                          height: pos(block.end) - pos(block.start),
-                        }}
-                        aria-label={`${task.title}，${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? "，已过时段" : ""}`}
-                        onClick={() => editBlock(block)}
-                      >
-                        {block.locked && <LockKeyhole size={13} />}
-                        <strong>{task.title}</strong>
-                        <span>
-                          {block.end - block.start < 25
-                            ? `${block.end - block.start} 分`
-                            : `${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? " · 已过" : ""}`}
-                        </span>
-                        {movable && (
-                          <i
-                            className="mobile-resize"
-                            aria-hidden="true"
-                            title="拖动调整结束时间"
-                          />
-                        )}
-                      </button>
+                      <Fragment key={blockKey(block)}>
+                        <button
+                          type="button"
+                          className={`mobile-segment ${block.end - block.start <= 30 ? "event-compact " : ""}${task.priority}${elapsed ? " is-elapsed" : ""}`}
+                          data-movable={movable || undefined}
+                          onPointerDown={
+                            movable && !busy
+                              ? (event) => {
+                                  const resize = (
+                                    event.target as Element
+                                  ).closest(".mobile-resize");
+                                  drag.start(event, {
+                                    kind: resize ? "resize" : "move",
+                                    block,
+                                  });
+                                }
+                              : undefined
+                          }
+                          data-short={block.end - block.start < 25 || undefined}
+                          style={slot}
+                          aria-label={`${task.title}，${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? "，已过时段" : ""}`}
+                          onClick={() => editBlock(block)}
+                        >
+                          {block.locked && <LockKeyhole size={13} />}
+                          <strong>{task.title}</strong>
+                          <span>
+                            {block.end - block.start < 25
+                              ? `${block.end - block.start} 分`
+                              : `${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? " · 已过" : ""}`}
+                          </span>
+                          {movable && (
+                            <i
+                              className="mobile-resize"
+                              aria-hidden="true"
+                              title="拖动调整结束时间"
+                            />
+                          )}
+                        </button>
+                        <TaskPhoto
+                          task={task}
+                          calendar
+                          slot={slot}
+                          tapHandlers={postDragTap}
+                        />
+                      </Fragment>
                     );
                   })}
                 </div>

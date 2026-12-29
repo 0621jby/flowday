@@ -121,6 +121,7 @@ body::before {
   background: color-mix(in srgb, var(--goal-ink) 16%, var(--surface));
 }
 .goal-card .capacity-track.goal-ink-track > span {
+  transition: none;
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--goal-ink) 70%, var(--surface)),
@@ -210,6 +211,89 @@ body::before {
   width: 100%;
   height: 100%;
 }
+.rhythm-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  padding: 0;
+  background: transparent;
+}
+.rhythm-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--radius);
+}
+.rhythm-panel:has(.rhythm-open:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.rhythm-panel .progress-ring {
+  background: radial-gradient(circle, var(--green-soft), transparent 67%);
+}
+.rhythm-panel .capacity-track > span {
+  background: linear-gradient(
+    90deg,
+    var(--green),
+    light-dark(#7aa375, #badba5)
+  );
+}
+.rhythm-options {
+  display: flex;
+  padding: 4px;
+  border-radius: 13px;
+  gap: 3px;
+  background: var(--surface-muted);
+}
+.rhythm-options button {
+  flex: 1;
+  border-radius: 10px;
+  min-height: 38px;
+  font-size: clamp(11px, 3.2vw, 13px);
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 2px;
+}
+.rhythm-options button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-paper);
+  font-weight: 600;
+}
+.rhythm-detail p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 18px 0 10px;
+}
+.rhythm-detail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rhythm-detail li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  border-top: 1px solid var(--border);
+}
+.rhythm-detail li span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rhythm-detail li small {
+  color: var(--muted);
+}
+.rhythm-detail li .icon-btn {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.rhythm-detail li > svg {
+  color: var(--green);
+}
 .rhythm-plant {
   display: block;
   width: 100%;
@@ -261,6 +345,51 @@ body::before {
   .plant-trigger:hover + .plant-tip {
     visibility: visible;
   }
+}
+.plant-placement .plant-tip[data-dismissed] {
+  visibility: hidden;
+}
+.plant-particles {
+  position: absolute;
+  inset: 38% 20% 22% 26%;
+  pointer-events: none;
+}
+.plant-particles i {
+  position: absolute;
+  left: 15%;
+  top: 28%;
+  width: 5px;
+  height: 7px;
+  border-radius: 75% 15% 75% 75%;
+  background: #b2e2e4;
+  opacity: 0;
+}
+.plant-particles i:nth-child(2) {
+  left: 70%;
+  top: 10%;
+  animation-delay: 125ms;
+}
+.plant-particles i:nth-child(3) {
+  left: 45%;
+  top: 3%;
+  animation-delay: 240ms;
+}
+[data-reaction="sparkle"] .plant-particles i {
+  width: 9px;
+  height: 9px;
+  top: 65%;
+  border-radius: 0;
+  background: #ffdf8c;
+  clip-path: polygon(
+    50% 0,
+    64% 37%,
+    100% 50%,
+    64% 62%,
+    50% 100%,
+    36% 62%,
+    0 50%,
+    36% 37%
+  );
 }
 .plant-foliage {
   transform-origin: 122px 176px;
@@ -571,6 +700,58 @@ body::before {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .rhythm-panel .progress-ring,
+  .rhythm-open svg {
+    transition: transform 0.25s var(--ease-paper);
+  }
+  .rhythm-panel:has(.rhythm-open:hover) .progress-ring {
+    transform: scale(1.045);
+  }
+  .rhythm-open:hover svg {
+    transform: translateX(2px);
+  }
+  .rhythm-detail ul,
+  .rhythm-number strong {
+    animation: rhythm-reveal 0.26s var(--ease-paper);
+  }
+  .plant-tip[data-open] {
+    animation: rhythm-reveal 0.22s var(--ease-paper);
+  }
+  .plant-placement[data-reaction] .plant-foliage {
+    animation: plant-nod 0.8s ease-in-out;
+  }
+  .plant-placement .plant-glints {
+    animation: plant-glow 11s ease-in-out infinite;
+  }
+  .plant-particles i {
+    animation: plant-water 0.75s ease-in both;
+  }
+  [data-reaction="sparkle"] .plant-particles i {
+    animation-name: plant-spark;
+  }
+  [data-companion] .flower-head {
+    transform-origin: 22px 23px;
+    animation: flower-look 17s ease-in-out infinite;
+  }
+  [data-companion] .flower-leaf-left {
+    transform-origin: 21px 36px;
+    animation: leaf-wave 13s ease-in-out infinite;
+  }
+  [data-companion] .flower-leaf-right {
+    transform-origin: 21px 36px;
+    animation: leaf-wave 19s ease-in-out -9s infinite reverse;
+  }
+  [data-companion] .flower-visitor {
+    animation: flower-visit 23s ease-in-out -3s infinite;
+  }
+  :is(.coach-float, .coach-nav):is(:focus-visible, :active) .flower-head {
+    animation: flower-hello 0.65s var(--ease-paper);
+  }
+  @media (hover: hover) {
+    :is(.coach-float, .coach-nav):hover .flower-head {
+      animation: flower-hello 0.65s var(--ease-paper);
+    }
+  }
   .plant-feedback {
     animation: plant-arrival 0.34s var(--ease-paper) both;
   }
@@ -581,6 +762,136 @@ body::before {
   [data-celebrating] .plant-placement .rhythm-plant {
     transform-origin: 50% 90%;
     animation: plant-greeting 0.74s var(--ease-paper);
+  }
+}
+@keyframes rhythm-reveal {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+@keyframes plant-nod {
+  22% {
+    transform: rotate(-9deg) scaleY(0.94);
+  }
+  52% {
+    transform: rotate(6deg) scaleY(1.06);
+  }
+  74% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes plant-glow {
+  0%,
+  12%,
+  23%,
+  100% {
+    opacity: 0.42;
+  }
+  17%,
+  20% {
+    opacity: 1;
+    stroke-width: 2;
+  }
+}
+@keyframes plant-water {
+  0% {
+    transform: translateY(-5px) rotate(-28deg);
+  }
+  25%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(32px) rotate(-28deg) scale(0.55);
+  }
+}
+@keyframes plant-spark {
+  0% {
+    transform: translateY(0) scale(0.3);
+  }
+  35%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-33px) rotate(90deg) scale(0.65);
+  }
+}
+@keyframes flower-look {
+  0%,
+  12%,
+  27%,
+  62%,
+  82%,
+  100% {
+    transform: none;
+  }
+  17% {
+    transform: rotate(-16deg) translateY(-1px);
+  }
+  22% {
+    transform: rotate(9deg);
+  }
+  67% {
+    transform: scale(0.92) translateY(1px);
+  }
+  72% {
+    transform: scale(1.12) rotate(16deg);
+  }
+  77% {
+    transform: rotate(-5deg);
+  }
+}
+@keyframes flower-hello {
+  33% {
+    transform: rotate(-26deg) scale(1.12);
+  }
+  70% {
+    transform: rotate(14deg);
+  }
+}
+@keyframes leaf-wave {
+  0%,
+  9%,
+  26%,
+  100% {
+    transform: none;
+  }
+  13%,
+  21% {
+    transform: rotate(16deg);
+  }
+  17% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes flower-visit {
+  0%,
+  22%,
+  49%,
+  100% {
+    opacity: 0;
+    transform: translate(36px, 8px) scale(0);
+  }
+  26% {
+    opacity: 1;
+    transform: translate(34px, 13px) scale(0.62) rotate(28deg);
+  }
+  30%,
+  36% {
+    opacity: 1;
+    transform: translate(30px, 8px) scale(0.74);
+  }
+  33%,
+  39% {
+    opacity: 1;
+    transform: translate(30px, 8px) scale(0.32, 0.74);
+  }
+  44% {
+    opacity: 1;
+    transform: translate(36px, 14px) scale(0.72) rotate(40deg);
   }
 }
 @keyframes plant-arrival {

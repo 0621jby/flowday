@@ -36,7 +36,7 @@ export const deltaEnvelope = z.strictObject({
 export type DeltaRequest = z.infer<typeof deltaEnvelope>;
 
 function different(a: unknown, b: unknown) {
-  return JSON.stringify(a) !== JSON.stringify(b);
+  return a !== b && JSON.stringify(a) !== JSON.stringify(b);
 }
 function keyed<T>(before: T[], after: T[], key: (row: T) => string) {
   const previous = new Map(before.map((row) => [key(row), row]));

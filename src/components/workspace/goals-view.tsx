@@ -12,6 +12,15 @@ import type { AppState, Goal, Task } from "@/modules/core/model";
 import { InkCheck } from "./paper-art";
 
 const noMilestones: GoalProgress = { completed: 0, total: 0 };
+// Reuse the last confirmed counts only while this account and revision are mounted.
+// Revalidate on entry as usual without flashing an empty bar on every tab change.
+const progressCache = new WeakMap<
+  Account,
+  {
+    revision: number;
+    counts: Record<string, GoalProgress>;
+  }
+>();
 
 export function GoalsView({
   state,
@@ -45,8 +54,12 @@ export function GoalsView({
   const todayRepeats = todayTasks.filter(
     (task) => task.execution?.occurrence && task.date === today,
   );
-  const [remoteProgress, setRemoteProgress] =
-    useState<Record<string, GoalProgress>>();
+  const [remoteProgress, setRemoteProgress] = useState<
+    Record<string, GoalProgress> | undefined
+  >(() => {
+    const last = account && progressCache.get(account);
+    return last?.revision === state.revision ? last.counts : undefined;
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -57,7 +70,9 @@ export function GoalsView({
       kind: "goal-progress",
     })
       .then((counts) => {
-        if (current) setRemoteProgress(counts);
+        if (!current) return;
+        progressCache.set(account, { revision: state.revision, counts });
+        setRemoteProgress(counts);
       })
       .catch(() => {
         if (current) setFailed(true);
@@ -111,23 +126,25 @@ export function GoalsView({
                 </strong>
               </div>
               <div className="capacity-track goal-ink-track" aria-hidden="true">
-                <span
-                  style={{
-                    width: `${counts?.total ? (counts.completed / counts.total) * 100 : 0}%`,
-                  }}
-                >
-                  {!!counts?.completed && (
-                    <svg viewBox="0 0 20 20" aria-hidden="true">
-                      <path
-                        d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  )}
-                </span>
+                {counts && (
+                  <span
+                    style={{
+                      width: `${(counts.completed / counts.total) * 100}%`,
+                    }}
+                  >
+                    {!!counts?.completed && (
+                      <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M10 16V9c-6 0-7-5-7-5 4 0 7 2 7 5 1-5 4-7 8-7-1 5-3 7-8 8"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    )}
+                  </span>
+                )}
               </div>
             </>
           )}

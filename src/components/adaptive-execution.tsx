@@ -44,14 +44,18 @@ import "./adaptive-execution.css";
 
 export function AdaptivePanel({
   state,
+  coachState,
   taskId,
   update,
+  updateSchedule,
   onSaved,
   account,
 }: {
   state: AppState;
+  coachState: AppState;
   taskId?: string;
   update: UpdateWorkspace;
+  updateSchedule: UpdateWorkspace;
   onSaved: () => void;
   account?: Account;
 }) {
@@ -294,7 +298,7 @@ export function AdaptivePanel({
               onClick={async () => {
                 try {
                   confirmAdaptive(state, preview);
-                  if (await update((s) => confirmAdaptive(s, preview)))
+                  if (await updateSchedule((s) => confirmAdaptive(s, preview)))
                     onSaved();
                   else setMessage("保存未确认。请检查同步状态后重新预览。");
                 } catch (e) {
@@ -316,7 +320,7 @@ export function AdaptivePanel({
           )}
           {explain && (
             <AiCoachPanel
-              state={state}
+              state={coachState}
               account={account}
               update={update}
               initialMode="profile"
@@ -846,10 +850,12 @@ export function GrowthPanel({
 export function GrowthPreferences({
   state,
   update,
+  updateSchedule,
   personalization,
 }: {
   state: AppState;
   update: UpdateWorkspace;
+  updateSchedule: UpdateWorkspace;
   personalization?: boolean;
 }) {
   const [date, setDate] = useState(localDate());
@@ -1026,7 +1032,7 @@ export function GrowthPreferences({
         <FixedTimeSettings
           date={date}
           entries={state.fixedTimes ?? []}
-          update={update}
+          update={updateSchedule}
         />
       </details>
       {message && <p role="status">{message}</p>}

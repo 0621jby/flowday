@@ -45,7 +45,7 @@ it("uses the patch receipt without rereading the workspace after a successful cr
   const fetch = vi.fn().mockResolvedValue(receipt(8));
   vi.stubGlobal("fetch", fetch);
   const adopt = vi.fn();
-  await sendTaskDraft(account, base, task, adopt);
+  expect(await sendTaskDraft(account, base, task, adopt)).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(adopt).toHaveBeenCalledWith({
     ...base,
@@ -70,7 +70,7 @@ it("uses the identical mutation on a lost reply and preserves later cloud change
   await expect(sendTaskDraft(account, base, task, adopt)).rejects.toThrow(
     "connection reset",
   );
-  await sendTaskDraft(account, base, task, adopt);
+  expect(await sendTaskDraft(account, base, task, adopt)).toBe(false);
   expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
   expect(adopt.mock.lastCall?.[0].tasks.at(-1)?.title).toBe("另一台设备已改名");
 });
@@ -87,7 +87,7 @@ it("rebases a create once after a simultaneous save without overwriting the othe
     .mockResolvedValueOnce(receipt(9));
   vi.stubGlobal("fetch", fetch);
   const adopt = vi.fn();
-  await sendTaskDraft(account, base, task, adopt);
+  expect(await sendTaskDraft(account, base, task, adopt)).toBe(false);
   const first = JSON.parse(fetch.mock.calls[0][1].body);
   const retry = JSON.parse(fetch.mock.calls[2][1].body);
   expect(retry).toEqual({ ...first, revision: 8 });

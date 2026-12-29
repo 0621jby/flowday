@@ -4,6 +4,7 @@ import type { AppState } from "@/modules/core/model";
 import { appointmentProblem } from "@/modules/coach/preview";
 import { addDays } from "@/modules/planning/calendar";
 import { Advice } from "./advice";
+import { PhotoRetention } from "../workspace/task-photos";
 import { CaptureEditor, GoalStages } from "./preview-editor";
 import type { CoachResult } from "./use-coach";
 
@@ -130,6 +131,9 @@ export function Result({
               : "确认后保存以上改动。"}
             方案 10 分钟内有效。
           </small>
+          {proposal.taskAction?.kind === "delete" && (
+            <PhotoRetention taskIds={[proposal.taskAction.taskId]} />
+          )}
           {(error || problem) && (
             <p className="ai-error" role="alert">
               {error || problem}

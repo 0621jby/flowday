@@ -8,10 +8,30 @@ const names = {
   blooming: "节奏盆栽 · 开花",
 };
 const tips = {
-  resting: "安静蓄力中，回来浇水就好。",
-  sprout: "小盆栽冒出嫩芽了。",
-  growing: "今天有推进，小盆栽长出了新叶。",
-  blooming: "节奏很稳，小盆栽开花了。",
+  resting: [
+    "安静蓄力中，回来浇水就好。",
+    "土还是湿的，慢慢来。",
+    "挑一件最小的事，我陪你开始。",
+    "有风吹过，先伸个懒腰吧。",
+  ],
+  sprout: [
+    "小盆栽冒出嫩芽了。",
+    "给我一点阳光，给你五分钟。",
+    "完成一件事，就能看见新叶。",
+    "今天的第一片叶子在等你。",
+  ],
+  growing: [
+    "今天有推进，小盆栽长出了新叶。",
+    "新叶舒展开了，喝口水吧。",
+    "今天专注满 90 分钟，我就开花。",
+    "叶子接住了一滴露水。",
+  ],
+  blooming: [
+    "节奏很稳，小盆栽开花了。",
+    "今天这朵小花，送给你。",
+    "花开了，抬头看看远处吧。",
+    "想把今天的花写进复盘吗？",
+  ],
 };
 
 export function PlantArt({
@@ -65,6 +85,7 @@ export function PlantArt({
         strokeDasharray="2 6 26 6"
       />
       <path
+        className="plant-glints"
         d="M174 44v14m-7-7h14m-108 52v8m-4-4h8"
         stroke="#ded3a1"
         strokeLinecap="round"
@@ -162,21 +183,51 @@ export function PlantArt({
 export function RhythmPlant({ stage }: { stage: PlantStage }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const [visits, setVisits] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const tip = visits % tips[stage].length;
+  function nextTip() {
+    setVisits((value) => value + 1);
+  }
+  function close() {
+    if (open) nextTip();
+    setOpen(false);
+    setDismissed(true);
+  }
   return (
-    <div className="hero-visual plant-placement">
+    <div
+      className="hero-visual plant-placement"
+      data-reaction={open ? (visits % 2 ? "sparkle" : "water") : undefined}
+    >
       <PlantArt stage={stage} className="rhythm-plant" />
+      {open && (
+        <span className="plant-particles" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       <button
         type="button"
         className="plant-trigger"
         aria-label="查看节奏盆栽状态"
         aria-describedby={`${id}-status`}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        onBlur={() => setOpen(false)}
+        onClick={() => {
+          if (open) return close();
+          setDismissed(false);
+          setOpen(true);
+        }}
+        onPointerEnter={() => setDismissed(false)}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse" && !open && !dismissed) nextTip();
+        }}
+        onFocus={() => setDismissed(false)}
+        onBlur={close}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && open) {
+          if (event.key === "Escape") {
             event.stopPropagation();
-            setOpen(false);
+            close();
           }
         }}
       />
@@ -185,8 +236,9 @@ export function RhythmPlant({ stage }: { stage: PlantStage }) {
         role="tooltip"
         className="plant-tip"
         data-open={open || undefined}
+        data-dismissed={dismissed || undefined}
       >
-        {tips[stage]}
+        {tips[stage][tip]}
       </span>
     </div>
   );
