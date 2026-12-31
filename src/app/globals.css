@@ -2967,17 +2967,86 @@ button.task-check::after {
   outline-offset: 2px;
 }
 
-.task-panel > .fixed-time-list {
+.task-panel > .fixed-time-list,
+.task-panel > .fixed-fold {
   margin: 0 16px 10px;
   padding: 0;
 }
-.task-panel > .fixed-time-list > li {
-  justify-content: flex-start;
+.task-panel .fixed-time-list > li {
+  padding: 0;
+}
+.task-panel .fixed-time-list button,
+.fixed-fold summary,
+.completed-archive,
+.fold-fixed-control {
+  display: flex;
+  align-items: center;
+  min-height: 41px;
+  width: 100%;
+  gap: 10px;
+  padding: 7px 12px;
+  color: var(--text-secondary);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.task-panel .fixed-time-list button {
   flex-wrap: wrap;
   gap: 4px 12px;
-  padding-inline: 12px;
+  overflow-wrap: anywhere;
 }
-.task-panel > .fixed-time-list time {
-  white-space: nowrap;
+.task-panel .fixed-time-list svg,
+.fixed-fold summary svg:last-child,
+.completed-archive svg:last-child {
+  margin-left: auto;
   color: var(--muted);
+}
+.fixed-fold summary {
+  list-style: none;
+  font-weight: 600;
+}
+.fixed-fold summary::-webkit-details-marker {
+  display: none;
+}
+.fixed-fold[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.fixed-fold .fixed-time-list {
+  margin: 0;
+  padding: 0;
+}
+.fixed-fold,
+.completed-archive {
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+.completed-archive {
+  margin: 10px 14px;
+  width: calc(100% - 28px);
+}
+.task-panel .fixed-time-list button:hover,
+.fixed-fold summary:hover,
+.completed-archive:hover {
+  border-radius: 12px;
+  background: var(--green-soft);
+}
+.task-panel .fixed-time-list time,
+.fixed-fold summary span,
+.completed-archive span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.fold-fixed-control {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding: 14px 0 0;
+}
+.fold-fixed-control input {
+  accent-color: var(--green-dark);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
 }

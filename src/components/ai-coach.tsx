@@ -162,6 +162,13 @@ export function AiCoachPanel(
     );
   }, [state, today, mode]);
   const focused = !!props.taskId || !!props.initialText;
+  const titles = useMemo(
+    () =>
+      new Set(
+        [...state.tasks, ...state.goals].map((item) => item.title.trim()),
+      ),
+    [state.tasks, state.goals],
+  );
   const asking = mode === "ask";
   const capturing = mode === "capture";
   const weekly = mode === "profile" && choices.includes("profile-summary");
@@ -299,6 +306,7 @@ export function AiCoachPanel(
         )}
         {asking ? (
           <CoachChat
+            titles={titles}
             answers={answers}
             current={props.suggestedTask}
             pending={busy === "generate"}
@@ -314,6 +322,7 @@ export function AiCoachPanel(
         ) : result ? (
           <div ref={response} tabIndex={-1} className="ai-output">
             <Result
+              titles={titles}
               state={state}
               result={result}
               busy={!!busy}

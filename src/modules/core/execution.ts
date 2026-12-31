@@ -5,6 +5,11 @@ import {
   type ExecutionEntry,
   type Task,
 } from "./model";
+import {
+  archiveSlots,
+  restoreSlots,
+  keepElapsedSlots,
+} from "./calendar-records";
 
 export const growthDefaults = {
   personalize: true,
@@ -222,8 +227,14 @@ export function executionCommand(
     else delete task.execution.abandonedAt;
     record(state, task, command, now);
   }
-  if (command === "complete" || command === "abandon")
+  if (command === "complete" || command === "abandon") {
+    archiveSlots(
+      task,
+      state.blocks.filter((b) => b.taskId === taskId),
+    );
     state.blocks = state.blocks.filter((b) => b.taskId !== taskId);
+  }
+  if (command === "reopen" || command === "restore") restoreSlots(state, task);
   return state;
 }
 
@@ -237,6 +248,7 @@ export function recordPlanChanges(
   // would also change the baseline and hide the new entry from the delta.
   if (next.executionLog === before.executionLog)
     next = { ...next, executionLog: next.executionLog?.slice() };
+  next = keepElapsedSlots(before, next, new Date(now));
   const oldTasks = new Map(before.tasks.map((t) => [t.id, t]));
   const originalDates = new Set(
     before.blocks.map((b) => JSON.stringify([b.taskId, b.date])),

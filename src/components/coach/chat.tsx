@@ -29,6 +29,7 @@ const followUps = [
 ];
 
 type Props = {
+  titles: ReadonlySet<string>;
   answers: Preview[];
   text: string;
   current: CoachProps["suggestedTask"];
@@ -70,6 +71,7 @@ function useChatViewport() {
 }
 
 export function CoachChat({
+  titles,
   answers,
   text,
   current,
@@ -213,6 +215,7 @@ export function CoachChat({
                 >
                   <CoachFlower />
                   <Advice
+                    titles={titles}
                     preview={item}
                     onTransfer={
                       index === answers.length - 1 && !pending

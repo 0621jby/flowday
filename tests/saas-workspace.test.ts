@@ -431,6 +431,36 @@ describe("V1.5 migrations and SaaS isolation", () => {
     await actor(a);
   });
 
+  it("keeps old reservations in the existing execution payload and enforces account isolation", async () => {
+    await actor(a);
+    const before = await call<AppState>("public.flowday_export()");
+    const past = { date: "2024-06-08", start: 615, end: 655, locked: true };
+    const task = {
+      ...seedState().tasks[0],
+      id: "past-reservation",
+      goalId: null,
+      date: past.date,
+      createdAt: "2024-06-07T08:00:00.000Z",
+      completedAt: "2024-06-09T08:00:00.000Z",
+      status: "done",
+      execution: { calendarHistory: [past] },
+    };
+    await patch(before.revision, { tasks: { put: [task], remove: [] } });
+    const current = await call<AppState>(
+      "public.flowday_bootstrap(current_date)",
+    );
+    expect(current.tasks.some((item) => item.id === task.id)).toBe(false);
+    const read = () =>
+      database.query(
+        "select execution from public.tasks where status='done' and execution->'calendarHistory' @> $1::jsonb",
+        [JSON.stringify([{ date: past.date }])],
+      );
+    expect((await read()).rows).toEqual([{ execution: task.execution }]);
+    await actor(b);
+    expect((await read()).rows).toEqual([]);
+    await actor(a);
+  });
+
   it("cascades account deletion across history, memberships and aggregate rows", async () => {
     await database.exec(
       `reset role; insert into public.account_plans values('${a}','pro');`,

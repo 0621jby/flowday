@@ -11,6 +11,8 @@ import {
 import { TaskPhoto } from "./workspace/task-photos";
 import {
   CalendarPlus,
+  Clock3,
+  ListChecks,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -50,6 +52,9 @@ import { TimeInput } from "./time-controls";
 import { calendarTasksByDay } from "@/modules/planning/agenda";
 import { MobileAgenda } from "./mobile-agenda";
 import { CalendarCompleted } from "./calendar-completed";
+import { useCalendarHistory } from "./use-calendar-history";
+import { CalendarTraces, overlapsAny } from "./calendar-traces";
+import { calendarTraces } from "@/modules/core/calendar-records";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { withOccurrences } from "@/modules/core/recurrence";
 import { CalendarTaskPool } from "./calendar-task-pool";
@@ -80,7 +85,7 @@ const fromTime = (value: string, empty: number) => {
 
 export function MobileCalendar({
   state,
-  accountMode,
+  account,
   update,
   onAdd,
   onEditTask,
@@ -162,9 +167,15 @@ export function MobileCalendar({
   );
   const available = calendarTaskPool(state, now, visibleWeek);
   const selected = available.find(({ task }) => task.id === selectedId);
+  const history = useCalendarHistory(account, state, dates, today);
   const projectedTasks = useMemo(
-    () => withOccurrences(state, [...dates, date], today).tasks,
-    [state, dates, date, today],
+    () =>
+      withOccurrences(
+        { ...state, tasks: history.tasks },
+        [...dates, date],
+        today,
+      ).tasks,
+    [state, history.tasks, dates, date, today],
   );
   const days = useMemo(
     () => calendarTasksByDay(projectedTasks, state.blocks),
@@ -179,16 +190,20 @@ export function MobileCalendar({
         )
       : undefined;
   const blocks = state.blocks.filter((block) => block.date === date);
+  const records = useMemo(() => calendarTraces(history.tasks), [history.tasks]);
+  const traces = records.get(date) ?? [];
   const fixed = fixedTimesForDay(state, date);
   const availability = dayAvailability(state, date);
   const rangeStart = Math.min(
     availability.start,
     ...blocks.map((b) => b.start),
+    ...traces.map((b) => b.start),
     ...fixed.map((b) => b.start),
   );
   const rangeEnd = Math.max(
     availability.end,
     ...blocks.map((b) => b.end),
+    ...traces.map((b) => b.end),
     ...fixed.map((b) => b.end),
   );
   const first = Math.floor(rangeStart / 60);
@@ -201,7 +216,19 @@ export function MobileCalendar({
       .filter((at) => at > rangeStart + 15 && at < rangeEnd - 15),
     rangeEnd,
   ];
-  const shortBlocks = blocks.filter((block) => block.end - block.start < 25);
+  const shortBlocks: { start: number; end: number }[] = blocks.filter(
+    (block) => block.end - block.start < 25,
+  );
+  // Shared records are stacked in a single button; grow the lane only once.
+  for (const trace of traces) {
+    if (
+      trace.end - trace.start < 25 &&
+      !overlapsAny(trace, blocks) &&
+      !overlapsAny(trace, shortBlocks)
+    ) {
+      shortBlocks.push(trace);
+    }
+  }
   function pos(at: number) {
     let top = ((at - rangeStart) / 60) * hourHeight;
     // Only stretch the short task itself. Keep all free time at the usual scale.
@@ -465,7 +492,7 @@ export function MobileCalendar({
       if (!ok) {
         if (direct) return notify("尚未确认保存，请查看同步状态");
         setError(
-          accountMode
+          account
             ? "云端尚未确认保存。已保留所选任务和时间，请查看同步状态。"
             : "本机尚未确认保存。已保留所选任务和时间，请重试。",
         );
@@ -550,89 +577,107 @@ export function MobileCalendar({
 
   return (
     <section className="mobile-calendar" aria-label="手机计划日历">
-      <div className="mobile-week-header">
-        <button
-          className="icon-btn"
-          aria-label={month ? "上个月" : "上一周"}
-          onClick={() =>
-            month ? setMonth(shiftMonth(month, -1)) : setDay(addDays(date, -7))
-          }
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <h1>
+      <div className="date-landscape">
+        <div className="mobile-week-header">
           <button
-            type="button"
-            aria-expanded={!!month}
-            aria-controls="mobile-date-picker"
-            onClick={() => setMonth(month ? null : date)}
+            className="icon-btn"
+            aria-label={month ? "上个月" : "上一周"}
+            onClick={() =>
+              month
+                ? setMonth(shiftMonth(month, -1))
+                : setDay(addDays(date, -7))
+            }
           >
-            {(month ?? date).slice(0, 4)} 年{" "}
-            {Number((month ?? date).slice(5, 7))} 月
-            <ChevronDown size={15} />
+            <ChevronLeft size={20} />
           </button>
-        </h1>
-        <button className="text-button" onClick={() => setDay(today)}>
-          今天
-        </button>
-        <button
-          className="icon-btn"
-          aria-label={month ? "下个月" : "下一周"}
-          onClick={() =>
-            month ? setMonth(shiftMonth(month, 1)) : setDay(addDays(date, 7))
-          }
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
-      <div
-        className={month ? "mobile-month-days" : "mobile-week-days"}
-        id="mobile-date-picker"
-        role="group"
-        aria-label={month ? "选择月历日期" : "选择本周日期"}
-      >
-        {month &&
-          ["一", "二", "三", "四", "五", "六", "日"].map((d) => (
-            <span key={d}>{d}</span>
-          ))}
-        {dates.map((day) => {
-          const items = days.get(day);
-          const count = items?.size ?? 0;
-          const canAdd = !month && day === date && (!selected || agenda);
-          const finished =
-            !!items &&
-            Array.from(items.values()).every((task) => task.status === "done");
-          return (
+          <h1>
             <button
               type="button"
-              key={day}
-              aria-pressed={day === date}
-              aria-current={day === today ? "date" : undefined}
-              aria-label={`${day}，${count} 项任务${finished ? "，已全部完成" : ""}`}
-              data-outside={
-                (month && day.slice(0, 7) !== month.slice(0, 7)) || undefined
-              }
-              data-done={finished || undefined}
-              title={canAdd ? "在这一天新建任务" : undefined}
-              aria-haspopup={canAdd ? "dialog" : undefined}
-              onClick={() => (canAdd ? onAdd(day) : setDay(day))}
+              aria-expanded={!!month}
+              aria-controls="mobile-date-picker"
+              onClick={() => setMonth(month ? null : date)}
             >
-              {!month && (
-                <span>
-                  {parseDay(day).toLocaleDateString("zh-CN", {
-                    weekday: "short",
-                  })}
-                </span>
-              )}
-              <strong>{Number(day.slice(-2))}</strong>
-              <small>
-                {count > 0
-                  ? `${finished ? "✓ " : ""}${count} 项`
-                  : canAdd && <Plus size={12} aria-hidden="true" />}
-              </small>
+              {(month ?? date).slice(0, 4)} 年{" "}
+              {Number((month ?? date).slice(5, 7))} 月
+              <ChevronDown size={15} />
             </button>
-          );
-        })}
+          </h1>
+          <button className="text-button" onClick={() => setDay(today)}>
+            今天
+          </button>
+          <button
+            className="icon-btn"
+            aria-label={month ? "下个月" : "下一周"}
+            onClick={() =>
+              month ? setMonth(shiftMonth(month, 1)) : setDay(addDays(date, 7))
+            }
+          >
+            <ChevronRight size={20} />
+          </button>
+        </div>
+        <div
+          className={month ? "mobile-month-days" : "mobile-week-days"}
+          id="mobile-date-picker"
+          role="group"
+          aria-label={month ? "选择月历日期" : "选择本周日期"}
+        >
+          {month &&
+            ["一", "二", "三", "四", "五", "六", "日"].map((d) => (
+              <span key={d}>{d}</span>
+            ))}
+          {dates.map((day) => {
+            const items = days.get(day);
+            const count = items?.size ?? 0;
+            const canAdd = !month && day === date && (!selected || agenda);
+            const completed = Array.from(items?.values() ?? []).filter(
+              (task) => task.status === "done",
+            ).length;
+            const finished = count > 0 && count === completed;
+            return (
+              <button
+                type="button"
+                key={day}
+                aria-pressed={day === date}
+                aria-current={day === today ? "date" : undefined}
+                aria-label={`${day}，${count} 项任务${finished ? "，已全部完成" : ""}`}
+                data-outside={
+                  (month && day.slice(0, 7) !== month.slice(0, 7)) || undefined
+                }
+                data-done={finished || undefined}
+                title={canAdd ? "在这一天新建任务" : undefined}
+                aria-haspopup={canAdd ? "dialog" : undefined}
+                onClick={() => (canAdd ? onAdd(day) : setDay(day))}
+              >
+                {!month && (
+                  <span>
+                    {parseDay(day).toLocaleDateString("zh-CN", {
+                      weekday: "short",
+                    })}
+                  </span>
+                )}
+                <strong>{Number(day.slice(-2))}</strong>
+                <small>
+                  {count > 0
+                    ? `${finished ? "✓ " : ""}${count} 项`
+                    : canAdd && <Plus size={12} aria-hidden="true" />}
+                </small>
+                {!month && (
+                  <i
+                    className="day-progress"
+                    aria-hidden="true"
+                    hidden={!count}
+                  >
+                    <i
+                      style={{
+                        width: count ? (completed / count) * 100 + "%" : "0%",
+                      }}
+                    />
+                  </i>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="calendar-mobile-tools">
         <div className="agenda-switch" role="group" aria-label="日历视图">
@@ -642,6 +687,7 @@ export function MobileCalendar({
             aria-pressed={!agenda}
             onClick={() => setAgenda(false)}
           >
+            <Clock3 size={14} aria-hidden />
             时间轴
           </button>
           <button
@@ -650,6 +696,7 @@ export function MobileCalendar({
             aria-pressed={agenda}
             onClick={() => setAgenda(true)}
           >
+            <ListChecks size={15} aria-hidden />
             日程
           </button>
         </div>
@@ -690,11 +737,13 @@ export function MobileCalendar({
           撤销上次安排
         </button>
       )}
+      {history.status}
       {agenda ? (
         <MobileAgenda
           date={date}
           tasks={days.get(date)}
           blocks={blocks}
+          traces={traces}
           fixed={fixed}
           currentMinute={date === today ? minute : null}
           onAdd={onAdd}
@@ -704,7 +753,7 @@ export function MobileCalendar({
       ) : (
         <>
           <CalendarCompleted
-            tasks={state.tasks}
+            tasks={history.tasks}
             date={date}
             onOpen={onEditTask}
           />
@@ -777,6 +826,7 @@ export function MobileCalendar({
                         type="button"
                         className="mobile-slot"
                         key={slot.start}
+                        data-record={overlapsAny(slot, traces) || undefined}
                         data-start={slot.start}
                         data-end={slot.end}
                         aria-label={`${date} ${clockTime(slot.start)} ${selected ? "安排任务" : "新建任务"}`}
@@ -820,6 +870,7 @@ export function MobileCalendar({
                   {fixed.map((block) => (
                     <div
                       className="calendar-fixed"
+                      data-split={overlapsAny(block, traces) || undefined}
                       key={block.id}
                       style={{
                         top: pos(block.start),
@@ -829,6 +880,14 @@ export function MobileCalendar({
                       {block.title}
                     </div>
                   ))}
+                  <CalendarTraces
+                    traces={traces}
+                    occupied={occupied}
+                    openSlots={date >= today ? slots : undefined}
+                    tasks={days.get(date)}
+                    pos={pos}
+                    onOpen={onEditTask}
+                  />
                   {blocks.map((block) => {
                     const task = state.tasks.find(
                       (item) => item.id === block.taskId,
@@ -849,6 +908,7 @@ export function MobileCalendar({
                           type="button"
                           className={`mobile-segment ${block.end - block.start <= 30 ? "event-compact " : ""}${task.priority}${elapsed ? " is-elapsed" : ""}`}
                           data-movable={movable || undefined}
+                          data-split={overlapsAny(block, traces) || undefined}
                           onPointerDown={
                             movable && !busy
                               ? (event) => {
@@ -870,9 +930,15 @@ export function MobileCalendar({
                           {block.locked && <LockKeyhole size={13} />}
                           <strong>{task.title}</strong>
                           <span>
-                            {block.end - block.start < 25
-                              ? `${block.end - block.start} 分`
-                              : `${clockTime(block.start)}–${clockTime(block.end)}${elapsed ? " · 已过" : ""}`}
+                            {block.end - block.start < 25 ? (
+                              `${block.end - block.start} 分`
+                            ) : (
+                              <>
+                                {clockTime(block.start)}
+                                <bdi>–{clockTime(block.end)}</bdi>
+                                {elapsed && <em> · 已过</em>}
+                              </>
+                            )}
                           </span>
                           {movable && (
                             <i

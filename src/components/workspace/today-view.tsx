@@ -5,12 +5,19 @@ import {
   BookOpen,
   CalendarDays,
   ChevronRight,
+  ChevronDown,
+  Pencil,
   Clock3,
   Play,
   Plus,
   Target,
 } from "lucide-react";
-import { type AppState, type Goal, type Task } from "@/modules/core/model";
+import {
+  type AppState,
+  type FixedTime,
+  type Goal,
+  type Task,
+} from "@/modules/core/model";
 import type { loadForDay } from "@/modules/core/growth";
 import type { parseQuickTaskInput } from "@/modules/coach/task-intent";
 import type { PlantStage } from "@/modules/core/rhythm-plant";
@@ -29,7 +36,9 @@ export function TodayView({
   state,
   now,
   today,
-  todayTasks,
+  displayRows,
+  foldFixed,
+  onEditFixed,
   heroHeight,
   pendingToday,
   doneToday,
@@ -61,7 +70,9 @@ export function TodayView({
   state: AppState;
   now: number;
   today: string;
-  todayTasks: Task[];
+  displayRows: Task[];
+  foldFixed: boolean;
+  onEditFixed: (entry: FixedTime) => void;
   heroHeight?: number;
   pendingToday: Task[];
   doneToday: Task[];
@@ -96,7 +107,28 @@ export function TodayView({
   ) => Promise<boolean>;
 }) {
   const plannedMinutes = executionLoad.requested;
-  const fixed = fixedTimesForDay(state, today);
+  const fixed = fixedTimesForDay(state, today).sort(
+    (a, b) => a.start - b.start,
+  );
+  const fixedList = (
+    <ul className="fixed-time-list" aria-label="今日固定日程">
+      {fixed.map((entry) => (
+        <li key={entry.id}>
+          <button
+            type="button"
+            onClick={() => onEditFixed(entry)}
+            aria-label={`编辑固定日程 ${entry.title}`}
+          >
+            <span>{entry.title}</span>
+            <time>
+              {clockTime(entry.start)}–{clockTime(entry.end)}
+            </time>
+            <Pencil size={13} aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   const remaining = new Set(pendingToday.map((task) => task.id));
   const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
   const scheduled = state.blocks
@@ -110,7 +142,7 @@ export function TodayView({
   const unscheduled =
     remaining.size - new Set(scheduled.map((block) => block.taskId)).size;
   const next = scheduled[0];
-  const filteredTasks = todayTasks.filter(
+  const filteredTasks = displayRows.filter(
     (task) => filter === "all" || task.status === filter,
   );
   return (
@@ -220,17 +252,17 @@ export function TodayView({
               busy={saving}
               onAdd={onQuickAdd}
             />
-            {fixed.length > 0 && (
-              <ul className="fixed-time-list" aria-label="今日固定日程">
-                {fixed.map((entry) => (
-                  <li key={entry.id}>
-                    <span>{entry.title}</span>
-                    <time>
-                      {clockTime(entry.start)}–{clockTime(entry.end)}
-                    </time>
-                  </li>
-                ))}
-              </ul>
+            {fixed.length >= 3 && foldFixed ? (
+              <details className="fixed-fold" key={today}>
+                <summary>
+                  <CalendarDays size={16} />
+                  固定时间段 <span>{fixed.length} 条</span>
+                  <ChevronDown size={15} />
+                </summary>
+                {fixedList}
+              </details>
+            ) : (
+              fixed.length > 0 && fixedList
             )}
             <div className="tabs">
               <button
@@ -238,7 +270,7 @@ export function TodayView({
                 aria-pressed={filter === "all"}
                 onClick={() => setFilter("all")}
               >
-                全部 <span>{todayTasks.length}</span>
+                全部 <span>{pendingToday.length + doneToday.length}</span>
               </button>
               <button
                 className={filter === "todo" ? "selected" : ""}
@@ -271,7 +303,7 @@ export function TodayView({
               <OverdueTasks
                 key={today}
                 tasks={overdue}
-                emptyToday={!todayTasks.length}
+                emptyToday={!pendingToday.length && !doneToday.length}
                 busy={saving}
                 onMove={onMoveOverdue}
               />
@@ -357,8 +389,12 @@ export function TodayView({
               .filter((goal) => goalStatus(goal) === "active")
               .slice(0, 2)
               .map((goal) => {
-                const tasks = todayTasks.filter((t) => t.goalId === goal.id);
-                const done = tasks.filter((t) => t.status === "done").length;
+                const done = doneToday.filter(
+                  (t) => t.goalId === goal.id,
+                ).length;
+                const total =
+                  done +
+                  pendingToday.filter((t) => t.goalId === goal.id).length;
                 return (
                   <button
                     className="mini-goal"
@@ -371,9 +407,7 @@ export function TodayView({
                     <div>
                       <strong>{goal.title}</strong>
                       <span>
-                        {tasks.length
-                          ? `今日行动 ${done} / ${tasks.length}`
-                          : "今天暂无行动"}
+                        {total ? `今日行动 ${done} / ${total}` : "今天暂无行动"}
                       </span>
                     </div>
                     <ChevronRight size={14} />

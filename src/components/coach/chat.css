@@ -144,6 +144,28 @@
 .chat-reply .coach-response {
   min-width: 0;
   padding-top: 2px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+.chat-reply .coach-next {
+  font-weight: 550;
+  white-space: pre-line;
+  color: var(--text);
+}
+.chat-reply .coach-explanation {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.chat-reply .coach-explanation summary {
+  width: fit-content;
+  padding-block: 6px;
+  font-size: 13px;
+  color: var(--green);
+}
+.chat-reply .coach-explanation[open] {
+  border-inline-start: 2px solid var(--border-strong);
+  padding-inline-start: 12px;
 }
 .chat-reply .ai-copy {
   gap: 4px 16px;

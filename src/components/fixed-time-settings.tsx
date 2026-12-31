@@ -35,17 +35,17 @@ export function FixedTimeSettings({
   date,
   entries,
   update,
-  createOnly,
+  single,
   onClose,
 }: {
   date: string;
   entries: FixedTime[];
   update: UpdateWorkspace;
-  createOnly?: boolean;
+  single?: FixedTime | "new";
   onClose?: () => void;
 }) {
   const [editor, setEditor] = useState<FixedTime | "new" | null>(
-    createOnly ? "new" : null,
+    single ?? null,
   );
   const [message, setMessage] = useState("");
   const active = entries.filter((item) => item.repeat || item.date === date);
@@ -78,7 +78,7 @@ export function FixedTimeSettings({
       };
     });
     if (ok) {
-      if (createOnly) onClose?.();
+      if (single) onClose?.();
       setEditor(null);
       setMessage(
         overlaps
@@ -96,7 +96,7 @@ export function FixedTimeSettings({
       aria-label="固定日程"
       data-pwa-update-blocked={editor ? "" : undefined}
     >
-      {!createOnly && (
+      {!single && (
         <div className="fixed-time-heading">
           <h3>固定日程</h3>
           {!editor && (
@@ -113,7 +113,7 @@ export function FixedTimeSettings({
           )}
         </div>
       )}
-      {!createOnly && active.length > 0 && (
+      {!single && active.length > 0 && (
         <ul className="fixed-time-list">
           {active.map((entry) => (
             <li key={entry.id}>
@@ -141,13 +141,16 @@ export function FixedTimeSettings({
           ))}
         </ul>
       )}
+      {single && single !== "new" && single.repeat && (
+        <p className="muted">修改会应用到这项固定日程的所有重复日期。</p>
+      )}
       {editor && (
         <FixedTimeEditor
           key={editor === "new" ? "new" : editor.id}
           date={date}
           entry={editor === "new" ? undefined : editor}
           onSave={save}
-          onCancel={() => (createOnly ? onClose?.() : setEditor(null))}
+          onCancel={() => (single ? onClose?.() : setEditor(null))}
         />
       )}
       {message && <p role="status">{message}</p>}

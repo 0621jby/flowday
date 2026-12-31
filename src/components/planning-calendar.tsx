@@ -3,7 +3,11 @@ import { TimeInput } from "./time-controls";
 import "./calendar.css";
 import { calendarTasksByDay } from "@/modules/planning/agenda";
 import { MobileCalendar } from "./mobile-calendar";
+import { useCalendarHistory } from "./use-calendar-history";
+import type { Account } from "@/modules/cloud/client";
 import { CalendarCompleted } from "./calendar-completed";
+import { CalendarTraces, overlapsAny } from "./calendar-traces";
+import { calendarTraces } from "@/modules/core/calendar-records";
 import { TaskPhoto } from "./workspace/task-photos";
 import { ApplyCalendarDay } from "./apply-calendar-day";
 import { CalendarTaskPool } from "./calendar-task-pool";
@@ -62,7 +66,7 @@ import {
 import { clockTime, type ScheduleResult } from "@/modules/planning/scheduler";
 import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 export type CalendarProps = {
-  accountMode?: boolean;
+  account?: Account;
   state: AppState;
   update: (fn: (s: AppState) => AppState) => Promise<boolean>;
   onAdd: (date: string) => void;
@@ -108,6 +112,7 @@ export function PlanningCalendar(props: CalendarProps) {
   );
 }
 function DesktopCalendar({
+  account,
   state,
   update,
   onAdd,
@@ -242,6 +247,8 @@ function DesktopCalendar({
     viewport.scrollLeft = lead && axis ? lead.offsetLeft - axis.offsetWidth : 0;
   }, [firstDay, mode, weekAnchor]);
 
+  const history = useCalendarHistory(account, state, visibleDays, today);
+  const records = useMemo(() => calendarTraces(history.tasks), [history.tasks]);
   const blocksByDate = useMemo(() => {
     const byDate = new Map<string, AppState["blocks"]>();
     for (const block of state.blocks) {
@@ -258,6 +265,7 @@ function DesktopCalendar({
         return {
           date,
           blocks,
+          traces: records.get(date) ?? [],
           availability: dayAvailability(state, date),
           load: blocks.reduce(
             (minutes, block) => minutes + block.end - block.start,
@@ -265,17 +273,17 @@ function DesktopCalendar({
           ),
         };
       }),
-    [blocksByDate, state, visibleDays],
+    [blocksByDate, state, visibleDays, records],
   );
   const selectedDay = days.find(({ date }) => date === selected)!;
   const bufferRatio = planningRatio(state);
   let startHour = state.settings.dayStart;
   let endHour = Math.max(20, state.settings.dayEnd);
   if (mode !== "month") {
-    for (const { availability, blocks } of days) {
+    for (const { availability, blocks, traces } of days) {
       startHour = Math.min(startHour, Math.floor(availability.start / 60));
       endHour = Math.max(endHour, Math.ceil(availability.end / 60));
-      for (const block of blocks) {
+      for (const block of [...blocks, ...traces]) {
         startHour = Math.min(startHour, Math.floor(block.start / 60));
         endHour = Math.max(endHour, Math.ceil(block.end / 60));
       }
@@ -287,8 +295,10 @@ function DesktopCalendar({
   );
   const gridHeight = (endHour - startHour) * HOUR;
   const projectedTasks = useMemo(
-    () => withOccurrences(state, visibleDays, today).tasks,
-    [state, visibleDays, today],
+    () =>
+      withOccurrences({ ...state, tasks: history.tasks }, visibleDays, today)
+        .tasks,
+    [state, history.tasks, visibleDays, today],
   );
   const tasksById = useMemo(
     () => new Map(projectedTasks.map((task) => [task.id, task])),
@@ -541,8 +551,9 @@ function DesktopCalendar({
           新建任务
         </button>
       </section>
+      {history.status}
       <CalendarCompleted
-        tasks={state.tasks}
+        tasks={history.tasks}
         date={selected}
         onOpen={onEditTask}
       />
@@ -894,7 +905,7 @@ function DesktopCalendar({
                     </span>
                   ))}
                 </div>
-                {days.map(({ date: day, availability, blocks }) => (
+                {days.map(({ date: day, availability, blocks, traces }) => (
                   <div
                     key={day}
                     data-testid={`calendar-day-${day}`}
@@ -988,6 +999,7 @@ function DesktopCalendar({
                         <div
                           key={b.id}
                           className="calendar-fixed"
+                          data-split={overlapsAny(b, traces) || undefined}
                           aria-label={`固定日程 ${b.title}`}
                           style={{
                             top:
@@ -1005,6 +1017,13 @@ function DesktopCalendar({
                           {b.title}
                         </div>
                       ))}
+                    <CalendarTraces
+                      traces={traces}
+                      occupied={[...blocks, ...fixedTimesForDay(state, day)]}
+                      tasks={tasksById}
+                      pos={(minute) => ((minute - startHour * 60) / 60) * HOUR}
+                      onOpen={onEditTask}
+                    />
                     {blocks.map((block) => {
                       const task = taskById(block.taskId);
                       if (!task) return null;
@@ -1020,6 +1039,7 @@ function DesktopCalendar({
                       return (
                         <div
                           key={blockKey(block)}
+                          data-split={overlapsAny(block, traces) || undefined}
                           className={`calendar-event ${end - block.start <= 30 ? "event-compact " : ""}${task.priority} ${block.locked ? "locked" : ""}${elapsedBlock ? " is-elapsed" : ""}`}
                           style={{
                             top: ((block.start - startHour * 60) / 60) * HOUR,

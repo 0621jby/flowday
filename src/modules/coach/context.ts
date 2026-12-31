@@ -163,7 +163,14 @@ export function buildCoachContext(
         t.id === input.taskId,
     )
     .slice(0, 40)
-    .map((t) => ({ ...t, notes: t.notes.slice(0, 180) }));
+    .map((t) => {
+      const task = { ...t, notes: t.notes.slice(0, 180) };
+      if (t.execution?.calendarHistory) {
+        task.execution = { ...t.execution };
+        delete task.execution.calendarHistory;
+      }
+      return task;
+    });
   const goals = state.goals
     .filter(
       (g) => g.id === input.goalId || tasks.some((t) => t.goalId === g.id),

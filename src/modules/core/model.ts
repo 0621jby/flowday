@@ -32,6 +32,17 @@ const occurrenceSchema = z.object({
   seriesId: z.string().min(1).max(100),
   date: z.iso.date(),
 });
+const calendarRecordSchema = z
+  .object({
+    date: z.iso.date(),
+    start: z.number().int().min(0).max(1439),
+    end: z.number().int().min(1).max(1440),
+    id: z.string().min(1).max(128).optional(),
+    locked: z.boolean().optional(),
+    moved: z.literal(true).optional(),
+  })
+  .refine((slot) => slot.end > slot.start);
+export type CalendarRecord = z.infer<typeof calendarRecordSchema>;
 const taskExecutionSchema = z.object({
   kind: taskKindSchema.optional(),
   dueDate: z.string().optional(),
@@ -42,6 +53,7 @@ const taskExecutionSchema = z.object({
     .extend({ seriesId: z.string().min(1).max(100) })
     .optional(),
   occurrence: occurrenceSchema.optional(),
+  calendarHistory: z.array(calendarRecordSchema).max(10000).optional(),
 });
 const executionEntrySchema = z.object({
   id: z.string().min(1).max(128),

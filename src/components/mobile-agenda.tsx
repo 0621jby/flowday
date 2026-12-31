@@ -6,12 +6,18 @@ import { fixedTimesForDay } from "@/modules/planning/fixed-times";
 import { parseDay } from "@/modules/planning/calendar";
 import type { CalendarProps } from "./planning-calendar";
 import { TaskPhoto } from "./workspace/task-photos";
+import {
+  recordLabel,
+  type CalendarTrace,
+} from "@/modules/core/calendar-records";
+import { completedOn } from "./calendar-completed";
 
 type Block = AppState["blocks"][number];
 export function MobileAgenda({
   date,
   tasks,
   blocks,
+  traces,
   fixed,
   currentMinute,
   onAdd,
@@ -21,21 +27,28 @@ export function MobileAgenda({
   date: string;
   tasks?: Map<string, Task>;
   blocks: Block[];
+  traces: CalendarTrace[];
   fixed: ReturnType<typeof fixedTimesForDay>;
   currentMinute: number | null;
   onAdd: CalendarProps["onAdd"];
   onEditTask: CalendarProps["onEditTask"];
   onEditBlock: (block: Block) => void;
 }) {
-  const occupied = [...fixed, ...blocks].sort((a, b) => a.start - b.start);
-  const scheduled = new Set(blocks.map((block) => block.taskId));
+  const occupied = [...fixed, ...blocks, ...traces].sort(
+    (a, b) => a.start - b.start,
+  );
+  const scheduled = new Set(
+    [...blocks, ...traces].map((block) => block.taskId),
+  );
   const dayTasks = Array.from(tasks?.values() ?? []);
   const todo = orderTasks(
     dayTasks.filter(
       (task) => task.status !== "done" && !scheduled.has(task.id),
     ),
   );
-  const done = dayTasks.filter((task) => task.status === "done");
+  const done = dayTasks.filter(
+    (task) => completedOn(task, date) && !scheduled.has(task.id),
+  );
   return (
     <section className="mobile-agenda panel" aria-label="当天日程">
       <header>
@@ -59,6 +72,7 @@ export function MobileAgenda({
         <ol className="agenda-clock">
           {occupied.map((entry) => {
             const ongoing =
+              !("record" in entry) &&
               currentMinute !== null &&
               entry.start <= currentMinute &&
               entry.end > currentMinute;
@@ -78,10 +92,18 @@ export function MobileAgenda({
                     <button
                       type="button"
                       className={`agenda-block ${task?.priority ?? ""}`}
-                      onClick={() => onEditBlock(entry)}
+                      data-record={"record" in entry || undefined}
+                      onClick={() =>
+                        "record" in entry && task
+                          ? onEditTask(task)
+                          : onEditBlock(entry)
+                      }
                     >
                       <span>{task?.title ?? "已预约任务"}</span>
-                      {entry.locked && (
+                      {"record" in entry && task && (
+                        <small>{recordLabel(task, entry)}</small>
+                      )}
+                      {!("record" in entry) && entry.locked && (
                         <LockKeyhole aria-label="已锁定" size={14} />
                       )}
                       <ChevronRight size={15} />

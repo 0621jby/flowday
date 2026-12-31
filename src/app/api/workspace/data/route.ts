@@ -3,6 +3,13 @@ import { z } from "zod";
 import { cloudActor } from "@/lib/supabase/actor";
 import { cloudConfig } from "@/lib/supabase/config";
 import { failure, HttpError, json, readJson, sameOrigin } from "@/lib/http";
+import { taskSchema } from "@/modules/core/model";
+
+const calendarQuery = z.object({
+  first: z.iso.date(),
+  days: z.coerce.number().int().min(1).max(42),
+  afterId: z.string().min(1).max(128).optional(),
+});
 
 const historyKinds = [
   "tasks",
@@ -28,8 +35,56 @@ const reportQuery = z.object({
 });
 export async function GET(request: Request) {
   try {
-    const { client } = await cloudActor(request);
+    const { client, user } = await cloudActor(request);
     const params = Object.fromEntries(new URL(request.url).searchParams);
+    if (params.kind === "calendar-history") {
+      const parsed = calendarQuery.safeParse(params);
+      if (!parsed.success) throw new HttpError(400, "日历日期或范围无效。");
+      const { first, days, afterId } = parsed.data;
+      const day = (offset: number) =>
+        new Date(Date.parse(first) + offset * 86400000)
+          .toISOString()
+          .slice(0, 10);
+      // Completion timestamps use UTC. Include both edges for local time zones.
+      // A task can have been completed on a different day from its reservation.
+      const filters = [
+        `and(completed_at.gte.${day(-1)},completed_at.lt.${day(days + 1)})`,
+        ...Array.from(
+          { length: days },
+          (_, i) =>
+            "execution->calendarHistory.cs." +
+            JSON.stringify([{ date: day(i) }]),
+        ),
+      ];
+      const limit = 100;
+      let query = client
+        .from("tasks")
+        .select(
+          "id,title,notes,minutes,priority,status,goalId:goal_id,date:planned_date,createdAt:created_at,completedAt:completed_at,execution",
+        )
+        .eq("user_id", user.id)
+        .eq("status", "done")
+        // Bootstrap already has the last 30 days. Leave two days of overlap
+        // at the cutoff for the local date and UTC timestamp boundaries.
+        .lt("completed_at", new Date(Date.now() - 28 * 86400000).toISOString())
+        .or(filters.join(","))
+        .order("id")
+        .limit(limit + 1);
+      if (afterId) query = query.gt("id", afterId);
+      const { data, error } = await query;
+      if (error) throw new HttpError(503, "日历历史暂时无法读取。");
+      const items = data.slice(0, limit).map((t) =>
+        taskSchema.parse({
+          ...t,
+          date: t.date ?? "",
+          execution: t.execution ?? undefined,
+        }),
+      );
+      return json({
+        items,
+        next: data.length > limit ? { afterId: items.at(-1)!.id } : null,
+      });
+    }
     if (params.kind === "goal-progress") {
       const { data, error } = await client.rpc("flowday_goal_progress");
       if (error) throw new HttpError(503, "暂时无法读取目标进度，请重试。");

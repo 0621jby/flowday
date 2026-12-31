@@ -24,6 +24,16 @@ const clockPattern = new RegExp(
 );
 const quote = /[「『“《"]([^」』”》"]+)[」』”》"]/;
 const priorities = { 高: "high", 中: "medium", 低: "low" } as const;
+type TimeChoice = { start: number; end: number };
+type TaskTiming = {
+  title: string;
+  date?: string;
+  priority?: Task["priority"];
+  start?: number;
+  duration?: number;
+  minutes?: number;
+  alternatives?: TimeChoice[];
+};
 
 function numeral(text: string) {
   if (/^\d+$/.test(text)) return Number(text);
@@ -52,6 +62,31 @@ function resolveDay(text: string, today: string) {
   if (text.startsWith("下")) return addDays(date, 7);
   if (text.startsWith("本") || text.startsWith("这")) return date;
   return date < today ? addDays(date, 7) : date;
+}
+
+// A bare "31号" means the next actual 31st. Do not let Date roll an
+// invalid day into the next month, or misread "2号线" as a calendar date.
+function quickDate(text: string, today: string) {
+  return text.replace(
+    /(?<![\d月年周期])(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[号日](?!线|楼|室|门|站|车|机|房|店|桌|柜|码|记|程|常|报|志|历|期|游)/g,
+    (original, digits: string) => {
+      const day = numeral(digits);
+      if (day < 1 || day > 31) return original;
+      const month = parseDay(today);
+      month.setDate(1);
+      for (let i = 0; i < 3; i++) {
+        const date = new Date(
+          month.getFullYear(),
+          month.getMonth() + i,
+          day,
+          12,
+        );
+        if (date.getDate() === day && localDate(date) >= today)
+          return localDate(date);
+      }
+      return original;
+    },
+  );
 }
 
 function clockCandidates(match: RegExpMatchArray) {
@@ -86,7 +121,8 @@ function timing(
   clock: Pick<Clock, "day">,
   baseDate: string,
   fallbackMinutes?: number,
-) {
+  offerAlternatives = false,
+): TaskTiming {
   const explicitDate = text.match(dayPattern)?.[0];
   const date = explicitDate ? resolveDay(explicitDate, clock.day) : baseDate;
   const duration = text.match(durationPattern);
@@ -106,7 +142,18 @@ function timing(
   const priority = priorityMatch
     ? priorities[priorityMatch[1] as keyof typeof priorities]
     : undefined;
-  const title = remaining
+  let named = remaining;
+  if (times.length === 2) {
+    const first = times[0],
+      last = times[1];
+    const between = remaining.slice(first.index! + first[0].length, last.index);
+    if (/^\s*(?:至|到|[-~—–])\s*$/.test(between))
+      named =
+        remaining.slice(0, first.index).replace(/从\s*$/, " ") +
+        " " +
+        remaining.slice(last.index! + last[0].length);
+  }
+  const title = named
     .replace(clockPattern, " ")
     .replace(/[高中低]优先级/, " ")
     .replace(/^[\s，,、：:]+|[\s，,、。；;]+$/g, "")
@@ -119,7 +166,13 @@ function timing(
     return { date: explicitDate ? date : undefined, minutes, priority, title };
   if (times.length > 2) throw new Error("一次请为一项任务指定一个时段。");
   const starts = clockCandidates(times[0]);
-  const ends = times[1] ? clockCandidates(times[1]) : null;
+  let ends = times[1] ? clockCandidates(times[1]) : null;
+  // A range such as 上午九点到十点 or 晚上 8:00–9:00 shares its period.
+  if (ends && times[0][1] && !times[1][1]) {
+    const next = ends.find((minute) => minute > starts[0]);
+    if (next !== undefined) ends = [next];
+    else if (starts[0] >= 720 && ends[0] < 720) ends = [ends[0] + 720];
+  }
   const durationMinutes = minutes ?? fallbackMinutes;
   if (!ends && !durationMinutes)
     throw new Error("请补充持续多久，或直接写明结束时间。");
@@ -137,18 +190,24 @@ function timing(
   const fitting = candidates.filter(
     ({ start, end }) => start >= window.start && end <= window.end,
   );
+  // Quick entry has a local picker for ambiguous spoken hours. Coach actions
+  // keep asking for clarification instead of choosing one on the user's behalf.
+  const alternatives = offerAlternatives
+    ? fitting.filter(({ start, end }) => end - start >= 5 && end - start <= 480)
+    : [];
   const chosen =
     candidates.length === 1
       ? candidates[0]
       : fitting.length === 1
         ? fitting[0]
-        : undefined;
+        : alternatives[0];
   if (!chosen) throw new Error("请用 24 小时制写清楚时段，例如 17:00–18:00。");
   const span = chosen.end - chosen.start;
   return {
     date,
     start: chosen.start,
     duration: span,
+    ...(alternatives.length > 1 && { alternatives }),
     minutes: ends || minutes !== undefined ? span : undefined,
     priority,
     title,
@@ -171,6 +230,8 @@ export function parseQuickTaskInput(
 ): Pick<Task, "title"> &
   Partial<Pick<Task, "date" | "minutes" | "priority" | "goalId">> & {
     repeat?: RepeatRule;
+    start?: number;
+    alternatives?: TimeChoice[];
   } {
   const fallback = { title: input.trim() };
   const text = fallback.title.normalize("NFKC");
@@ -213,7 +274,16 @@ export function parseQuickTaskInput(
           }
         : { frequency: "daily", interval })) ||
     undefined;
-  const content = recurring ? untagged.slice(recurring[0].length) : untagged;
+  const day = localDate(now);
+  const raw = recurring ? untagged.slice(recurring[0].length) : untagged;
+  const quoted = raw.match(quote);
+  const content = quickDate(
+    quoted ? raw.replace(quoted[0], " ") : raw,
+    day,
+  ).replace(
+    /(?<![\d:])(\d{1,2}|[一二两三四五六七八九十]{1,2})(?=\s*(?:到|至|[-~—–])\s*(?:\d{1,2}|[一二两三四五六七八九十]{1,2})点)/g,
+    "$1点",
+  );
   if (
     [dayPattern, durationPattern, /[高中低]优先级/].some(
       (pattern) =>
@@ -222,19 +292,25 @@ export function parseQuickTaskInput(
   )
     return fallback;
   try {
-    const day = localDate(now);
-    const parsed = timing(state, content, { day }, day);
-    const title = tidy(content.match(quote)?.[1] ?? parsed.title).replace(
-      /\s+/g,
-      " ",
-    );
+    const parsed = timing(state, content, { day }, day, 30, true);
+    const timed = parsed.start !== undefined;
+    const minutes = timed ? parsed.duration : parsed.minutes;
+    const name =
+      parsed.date || timed
+        ? parsed.title
+            .replace(/^(?:(?:请|帮我|我想要?|想要?|给我)\s*)*(?:在|从)\s+/, "")
+            .replace(
+              /^(?:(?:请|帮我|我想要?|想要?|给我|在|从)\s*)*(?:安排|新建|新增|添加|创建)\s*(?:一(?:个|项|场|次))?(?:任务[：: ]*)?\s*/,
+              "",
+            )
+            .replace(/^(?:在|从)\s+|(?:安排在|安排到|定在|\s+在)\s*$/g, "")
+        : parsed.title;
+    const title = tidy(quoted?.[1] ?? name).replace(/\s+/g, " ");
     if (
       !title ||
-      "start" in parsed ||
-      (parsed.minutes !== undefined &&
-        (!Number.isInteger(parsed.minutes) ||
-          parsed.minutes < 5 ||
-          parsed.minutes > 480))
+      (timed && repeat) ||
+      (minutes !== undefined &&
+        (!Number.isInteger(minutes) || minutes < 5 || minutes > 480))
     )
       return fallback;
     if (!parsed.date && !parsed.minutes && !parsed.priority && !tag && !repeat)
@@ -242,7 +318,10 @@ export function parseQuickTaskInput(
     return {
       title,
       date: parsed.date,
-      minutes: parsed.minutes,
+      minutes,
+      ...(parsed.alternatives
+        ? { alternatives: parsed.alternatives }
+        : timed && { start: parsed.start }),
       priority: parsed.priority,
       goalId: matches[0]?.id,
       ...(repeat && { repeat }),

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatDuration } from "@/modules/core/format";
 import type { DoodleStroke } from "@/modules/core/model";
 import { parseDay } from "@/modules/planning/calendar";
+import { paintLandscape } from "./footprint-landscape";
 import { Modal } from "./workspace/dialog";
 
 export type Footprint = {
@@ -15,6 +16,7 @@ export type Footprint = {
     repeatCompleted?: number;
     repeatSkipped?: number;
     habitGoals?: string[];
+    periods?: { label: string; completed: number; focusMinutes: number }[];
   };
 };
 
@@ -52,69 +54,147 @@ function drawFootprint(
   const serif = '"Noto Serif SC", "Songti SC", SimSun, Georgia, serif';
   const sans = '"Microsoft YaHei", "PingFang SC", sans-serif';
   context.scale(2, 2);
-  const paper = context.createLinearGradient(0, 0, 600, 800);
-  paper.addColorStop(0, "#f9f6eb");
-  paper.addColorStop(1, "#eae8d9");
-  context.fillStyle = paper;
-  context.fillRect(0, 0, 600, 800);
-  context.strokeStyle = "#b4bb9f";
-  context.strokeRect(24, 24, 552, 752);
-  context.fillStyle = "#53634d";
-  context.font = `600 23px ${serif}`;
-  context.fillText("FlowDay.", 52, 74);
-  context.textAlign = "right";
-  context.font = `18px ${sans}`;
-  context.fillText(
-    parseDay(date).toLocaleDateString("zh-CN", { weekday: "long" }),
-    548,
-    74,
+  const c = context;
+  const note = text.trim();
+  c.font = `21px ${serif}`;
+  const lines = note ? textLines(c, note, 508, drawing.length ? 5 : 14) : [];
+  const habitRows =
+    stats?.repeatCompleted || stats?.repeatSkipped
+      ? stats.habitGoals?.length
+        ? 2
+        : 1
+      : 0;
+  const height =
+    lines.length * 28 + (drawing.length ? 270 : 0) + habitRows * 26;
+  const roomy = height < 220;
+  const metricH = roomy ? 122 : 94;
+  const periods = stats?.periods;
+  const periodH = periods?.length === 3 && height < 350 ? (roomy ? 91 : 74) : 0;
+  const landscapeH = Math.min(475, 734 - height - metricH - periodH);
+  c.fillStyle = "#fdfbf2";
+  c.fillRect(0, 0, 600, 800);
+  paintLandscape(c, landscapeH);
+  const label = (
+    value: string,
+    x: number,
+    y: number,
+    font: string,
+    color: string,
+    width = 516,
+  ) => {
+    c.fillStyle = color;
+    c.font = font;
+    c.fillText(value, x, y, width);
+  };
+  const rule = (y: number) => {
+    c.fillStyle = "#cbd8c8";
+    c.fillRect(42, y, 516, 1);
+  };
+  const ink = "#153e35";
+  const muted = "#486c60";
+  const weekday = parseDay(date).toLocaleDateString("zh-CN", {
+    weekday: "long",
+  });
+  const dateY = Math.min(98, landscapeH * 0.23);
+  const big = landscapeH >= 282;
+  label(
+    date.replaceAll("-", "."),
+    38,
+    dateY,
+    `bold ${big ? 56 : 39}px Georgia,serif`,
+    ink,
+    315,
   );
-  context.textAlign = "left";
-  context.fillStyle = "#263e31";
-  context.font = `600 51px ${serif}`;
-  context.fillText(date.replaceAll("-", "."), 52, 139);
-  context.font = `18px ${sans}`;
-  context.fillText(mood, 53, 178);
-  context.strokeStyle = "#abb497";
-  context.beginPath();
-  context.moveTo(52, 201);
-  context.lineTo(548, 201);
-  context.stroke();
-  context.font = `20px ${sans}`;
-  context.fillText(`完成记录  ${stats?.completed ?? "—"} 次`, 52, 244);
-  context.fillText(
-    `专注  ${stats ? formatDuration(stats.focused) : "—"}`,
-    265,
-    244,
+  label(
+    weekday + "   ·   " + mood,
+    42,
+    dateY + (big ? 40 : 28),
+    `500 ${big ? 21 : 17}px ${sans}`,
+    ink,
+    262,
   );
-  context.fillStyle = "#344d3b";
-  if (stats?.repeatCompleted || stats?.repeatSkipped) {
-    context.font = `16px ${sans}`;
-    context.fillText(
-      `重复行动 · 打卡 ${stats.repeatCompleted ?? 0} 次 · 跳过 ${stats.repeatSkipped ?? 0} 次`,
-      52,
-      274,
-    );
-    if (stats.habitGoals?.length)
-      context.fillText(stats.habitGoals.join(" · "), 52, 298, 496);
+  let y = landscapeH;
+  label("完成记录", 42, y + 32, `18px ${sans}`, muted);
+  label("专注时长", 261, y + 32, `18px ${sans}`, muted);
+  const metricY = y + (roomy ? 88 : 74);
+  const metricFont = `600 ${roomy ? 43 : 33}px ${sans}`;
+  label(String(stats?.completed ?? "—"), 42, metricY, metricFont, ink, 136);
+  const doneWidth = Math.min(
+    136,
+    c.measureText(String(stats?.completed ?? "—")).width,
+  );
+  label("次", 52 + doneWidth, metricY, `18px ${sans}`, muted);
+  label(
+    stats ? formatDuration(stats.focused) : "—",
+    261,
+    metricY,
+    `600 ${roomy ? 36 : 30}px ${sans}`,
+    ink,
+    296,
+  );
+  c.fillStyle = "#d3ddcf";
+  c.fillRect(222, y + 20, 1, metricH - 40);
+  y += metricH;
+  rule(y);
+  if (periodH && periods) {
+    periods.forEach((slot, i) => {
+      const x = 42 + i * 175;
+      c.fillStyle = ["#cd8244", "#4c9475", "#6876ac"][i];
+      c.beginPath();
+      c.arc(x + 6, y + 24, 5.5, 0, Math.PI * 2);
+      c.fill();
+      label(slot.label, x + 21, y + 30, `17px ${sans}`, muted);
+      label(
+        `${slot.completed} 次 · ${formatDuration(slot.focusMinutes)}`,
+        x,
+        y + (roomy ? 63 : 56),
+        `600 18px ${sans}`,
+        ink,
+        162,
+      );
+    });
+    y += periodH;
+    rule(y);
   }
-  context.font = `21px ${serif}`;
-  textLines(context, text.trim(), 496, drawing.length ? 5 : 14).forEach(
-    (line, index) => {
-      context.fillText(line, 52, 326 + index * 30);
-    },
-  );
+  if (habitRows && stats) {
+    y += 26;
+    label(
+      `重复行动    打卡 ${stats.repeatCompleted ?? 0} 次   ·   跳过 ${stats.repeatSkipped ?? 0} 次`,
+      42,
+      y,
+      `17px ${sans}`,
+      muted,
+    );
+    if (stats.habitGoals?.length) {
+      c.font = `16px ${sans}`;
+      label(
+        textLines(c, stats.habitGoals.join(" · "), 514, 1)[0],
+        42,
+        (y += 26),
+        c.font,
+        muted,
+      );
+    }
+  }
+  y += 10;
+  for (const line of lines) label(line, 42, (y += 28), `21px ${serif}`, ink);
+  rule(756);
+  label("FlowDay.", 42, 785, "bold 23px Georgia, serif", ink);
+  c.fillStyle = "#9baf90";
+  for (let i = 0; i < 3; i++) {
+    c.beginPath();
+    c.ellipse(524 + i * 14, 777, 4, 8, 0.78, 0, Math.PI * 2);
+    c.fill();
+  }
   if (!drawing.length) return;
-  context.fillStyle = "#fcf9f0";
-  context.fillRect(76, 460, 448, 269);
-  context.strokeStyle = "#bcc3ac";
-  context.strokeRect(76, 460, 448, 269);
-  context.save();
-  context.beginPath();
-  context.rect(76, 460, 448, 269);
-  context.clip();
-  context.translate(76, 460);
-  context.scale(0.448, 0.448);
+  c.save();
+  c.translate(76, y + 9);
+  c.beginPath();
+  c.roundRect(0, 0, 448, 269, 12);
+  c.clip();
+  c.fillStyle = "#f5f2e8";
+  c.fillRect(0, 0, 448, 269);
+  c.scale(0.448, 0.448);
   for (const { color, size, points } of drawing) {
     context.beginPath();
     const [x, y] = points[0];

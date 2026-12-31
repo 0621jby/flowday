@@ -1,4 +1,4 @@
-import type { AppState, Task } from "./model";
+import { localDate, type AppState, type Task } from "./model";
 import { isPending } from "./execution";
 
 const priorityRank = { high: 0, medium: 1, low: 2 } as const;
@@ -18,8 +18,12 @@ export function orderTasks(
 ): Task[] {
   return [...tasks].sort((a, b) => {
     if (a.status !== b.status) return a.status === "done" ? 1 : -1;
-    if (a.status === "done") return 0;
+    if (a.status === "done")
+      return (b.completedAt ?? "").localeCompare(a.completedAt ?? "");
     if (order === "time") {
+      const series =
+        Number(!!a.execution?.recurrence) - Number(!!b.execution?.recurrence);
+      if (series) return series;
       const byDate = nextDate(a).localeCompare(nextDate(b));
       if (byDate) return byDate;
     }
@@ -63,13 +67,15 @@ export function taskGroups(
         ? "已完成"
         : order === "priority"
           ? priorityLabel[task.priority]
-          : date === "9999-12-31"
-            ? "未安排日期"
-            : date < today
-              ? "此前计划"
-              : date === today
-                ? "今天"
-                : "接下来";
+          : task.execution?.recurrence
+            ? "重复计划"
+            : date === "9999-12-31"
+              ? "未安排日期"
+              : date < today
+                ? "此前计划"
+                : date === today
+                  ? "今天"
+                  : "接下来";
     if (groups.at(-1)?.label !== label) groups.push({ label, tasks: [] });
     groups.at(-1)!.tasks.push(task);
   }
@@ -88,7 +94,11 @@ export function selectTodayTasks(
   return orderTasks(
     tasks.filter((task) => {
       if (parentIds.has(task.id)) return false;
-      if (task.status === "done") return task.date === date;
+      if (task.status === "done")
+        return (
+          task.date === date ||
+          (!!task.completedAt && localDate(new Date(task.completedAt)) === date)
+        );
       return (
         isPending(task) && (task.date === date || scheduledIds.has(task.id))
       );

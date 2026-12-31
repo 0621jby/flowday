@@ -329,6 +329,17 @@
 .coach-response p + p {
   margin-top: 10px;
 }
+.coach-reference {
+  padding-block: 1px;
+  color: var(--green);
+  background: linear-gradient(
+    transparent 49%,
+    light-dark(#f6d78a8c, #d7ae4c42) 49%
+  );
+  font-weight: 650;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .ai-copy {
   margin-top: 6px;
 }

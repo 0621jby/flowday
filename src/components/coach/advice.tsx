@@ -29,14 +29,87 @@ export function adviceText(advice: CoachAdvice) {
   ].join("\n\n");
 }
 
+function highlightTitles(text: string, titles: ReadonlySet<string>) {
+  return text
+    .split(/(「[^「」\n]+」|“[^“”\n]+”|『[^『』\n]+』|"[^"\n]+")/g)
+    .map((part, i) =>
+      i % 2 && titles.has(part.slice(1, -1).trim()) ? (
+        <mark key={i} className="coach-reference">
+          {part}
+        </mark>
+      ) : (
+        part
+      ),
+    );
+}
+
+function Answer({
+  advice,
+  titles,
+  compact,
+}: {
+  advice: CoachAdvice;
+  titles: ReadonlySet<string>;
+  compact: boolean;
+}) {
+  const { analysis, recommendation, hypotheses } = advice;
+  const brief = compact && analysis.length + recommendation.length > 125;
+  // Fold only at a complete sentence. Keep questions and cautions outside.
+  const split =
+    brief && recommendation.length > 96
+      ? recommendation.search(/(?<=[。！？])(?=.)|\n(?=.)/u)
+      : -1;
+  const lead = split > 0 ? recommendation.slice(0, split) : recommendation;
+  const reasons = hypotheses.length > 0 && (
+    <>
+      {(!compact || brief) && <h4>可能原因</h4>}
+      <ul>
+        {hypotheses.map((s, i) => (
+          <li key={i}>{highlightTitles(s, titles)}</li>
+        ))}
+      </ul>
+    </>
+  );
+  const explanation = analysis.trim() !== recommendation.trim() && (
+    <p>{highlightTitles(analysis, titles)}</p>
+  );
+  return (
+    <>
+      {!brief && explanation}
+      <p className={compact ? "coach-next" : undefined}>
+        {highlightTitles(lead, titles)}
+      </p>
+      {compact && ((brief && explanation) || split > 0 || reasons) ? (
+        <details className="coach-explanation">
+          <summary>{brief ? "建议详情" : "可能原因"}</summary>
+          {split > 0 && (
+            <p>
+              {highlightTitles(recommendation.slice(split).trimStart(), titles)}
+            </p>
+          )}
+          {brief && explanation}
+          {reasons}
+        </details>
+      ) : (
+        reasons
+      )}
+    </>
+  );
+}
+
 export function Advice({
   preview,
+  titles,
   onTransfer,
 }: {
   preview: Preview;
+  titles: ReadonlySet<string>;
   onTransfer?: () => void;
 }) {
-  const { mode } = preview.proposal.input;
+  const { mode, text } = preview.proposal.input;
+  const wantsDetail =
+    /详细|展开讲|展开说|具体分析|完整分析/.test(text) &&
+    !/简短|简洁|简要|精简|不用详细|不要详细/.test(text);
   const advice = preview.proposal.advice;
   const [message, setMessage] = useState("");
   const canCopy = mode === "profile" || mode === "ask";
@@ -44,32 +117,23 @@ export function Advice({
   return (
     <div className="coach-response">
       {preview.mode !== "rules" && (
-        <>
-          <p>{advice.analysis}</p>
-          <p>{advice.recommendation}</p>
-          {advice.hypotheses.length > 0 && (
-            <>
-              <h4>可能原因</h4>
-              <ul>
-                {advice.hypotheses.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
+        <Answer
+          advice={advice}
+          titles={titles}
+          compact={mode === "ask" && !wantsDetail}
+        />
       )}
       {advice.clarifications.length > 0 && (
         <ul className="ai-questions">
           {advice.clarifications.map((s, i) => (
-            <li key={i}>{s}</li>
+            <li key={i}>{highlightTitles(s, titles)}</li>
           ))}
         </ul>
       )}
       {advice.cautions.length > 0 && (
         <ul className="muted">
           {advice.cautions.map((s, i) => (
-            <li key={i}>{s}</li>
+            <li key={i}>{highlightTitles(s, titles)}</li>
           ))}
         </ul>
       )}

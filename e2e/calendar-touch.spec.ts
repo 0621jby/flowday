@@ -379,6 +379,15 @@ test.describe("mobile calendar", () => {
     await expect(
       rail.getByRole("button", { name: /另一个目标的任务/ }),
     ).toHaveCount(0);
+    await page.getByRole("button", { name: "上一周", exact: true }).tap();
+    await page.getByRole("button", { name: /2026-11-22，/ }).tap();
+    const original = page
+      .locator(".calendar-trace")
+      .filter({ hasText: missed });
+    await expect(original).toBeVisible();
+    await expect(original.locator("button").first()).toHaveAccessibleName(
+      /09:00–09:30，原计划/,
+    );
   });
 
   test("applies one day's arrangement with existing tasks and a copied task", async ({

@@ -129,6 +129,7 @@ export function CalendarTaskPool({
               type="button"
               className={onDragTask ? "calendar-queue-task" : undefined}
               key={option.task.id}
+              data-priority={option.task.priority}
               aria-pressed={
                 selectedId === undefined
                   ? undefined

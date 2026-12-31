@@ -8,7 +8,8 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { seedState } from "../src/modules/core/model";
+import { localDate, seedState, type Task } from "../src/modules/core/model";
+import { addDays } from "../src/modules/planning/calendar";
 import { choosePhoto } from "./photo-fixture";
 import {
   mergeWorkspaceDelta,
@@ -24,6 +25,8 @@ type CloudServer = {
   origin: string;
   signInAs: (id: string) => Promise<void>;
   cloud: ReturnType<typeof seedState>;
+  archived: Task[];
+  historyQueries: URLSearchParams[];
   writes: { p_revision: number; p_delta: WorkspaceDelta; p_mutation: string }[];
 };
 
@@ -38,6 +41,8 @@ async function cloudServer(
     role: "authenticated",
   };
   const cloud = seedState();
+  const archived: Task[] = [];
+  const historyQueries: URLSearchParams[] = [];
   const writes: CloudServer["writes"] = [];
   const receipts = new Map<string, number>();
   const supabase = createServer(async (request, response) => {
@@ -46,6 +51,25 @@ async function cloudServer(
       response.end(JSON.stringify(user));
     } else if (request.url === "/rest/v1/rpc/flowday_bootstrap") {
       response.end(JSON.stringify(cloud));
+    } else if (
+      request.url?.startsWith("/rest/v1/tasks?") &&
+      request.method === "GET"
+    ) {
+      const params = new URL(request.url, "http://localhost").searchParams;
+      historyQueries.push(params);
+      const cursor = params.get("id")?.slice(3) ?? "";
+      const before = params.get("completed_at")?.slice(3);
+      const visible = archived.filter(
+        (task) =>
+          task.id > cursor &&
+          (!before || (task.completedAt && task.completedAt < before)) &&
+          task.execution?.calendarHistory?.some((slot) =>
+            params.get("or")?.includes(JSON.stringify([{ date: slot.date }])),
+          ),
+      );
+      response.end(
+        JSON.stringify(visible.slice(0, Number(params.get("limit")))),
+      );
     } else if (request.url === "/rest/v1/rpc/flowday_apply_delta") {
       const buffers: Buffer[] = [];
       for await (const chunk of request) buffers.push(chunk);
@@ -148,7 +172,7 @@ async function cloudServer(
       ]);
     };
     await signInAs(user.id);
-    await use({ origin, cloud, writes, signInAs });
+    await use({ origin, cloud, writes, signInAs, archived, historyQueries });
   } finally {
     app.kill();
     supabase.closeAllConnections();
@@ -157,6 +181,88 @@ async function cloudServer(
 }
 
 const test = base.extend<{ cloudServer: CloudServer }>({ cloudServer });
+
+test("提前超过一个月完成的任务保留本周预约，打开查看不会重复查询或写入", async ({
+  page,
+  cloudServer: { origin, cloud, archived, historyQueries, writes },
+}) => {
+  const today = localDate();
+  archived.push({
+    ...cloud.tasks[0],
+    id: "completed-in-advance",
+    title: "提前交稿",
+    date: today,
+    completedAt: addDays(today, -50) + "T10:00:00Z",
+    status: "done",
+    execution: { calendarHistory: [{ date: today, start: 600, end: 630 }] },
+  });
+  await page.setViewportSize({ width: 638, height: 686 });
+  await page.goto(origin);
+  await page
+    .getByRole("navigation", { name: "移动导航" })
+    .getByRole("button", { name: "计划日历" })
+    .click();
+  const record = page.locator(".calendar-trace");
+  await expect(record).toContainText("提前交稿");
+  expect(historyQueries).toHaveLength(1);
+  expect(historyQueries[0].get("completed_at")).toMatch(/^lt\./);
+  await record.locator("button").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(record).toContainText("提前交稿");
+  await page.waitForTimeout(300);
+  expect(historyQueries).toHaveLength(1);
+  expect(writes).toHaveLength(0);
+});
+
+test("回看五周前的日历会分页找回完成预约，不把旧任务重新写入工作区", async ({
+  page,
+  cloudServer: { origin, cloud, archived, historyQueries, writes },
+}) => {
+  const day = addDays(localDate(), -35);
+  const userId = "e19c007f-57bf-42a7-ad8e-84c60d698c41";
+  for (let i = 0; i < 101; i++) {
+    archived.push({
+      ...cloud.tasks[0],
+      id: "old-" + String(i).padStart(3, "0"),
+      title: "历史复习 " + i,
+      date: day,
+      completedAt: day + "T10:30:00Z",
+      status: "done",
+      execution: { calendarHistory: [{ date: day, start: 615, end: 645 }] },
+    });
+  }
+  await page.setViewportSize({ width: 638, height: 686 });
+  await page.goto(origin);
+  await page
+    .getByRole("navigation", { name: "移动导航" })
+    .getByRole("button", { name: "计划日历" })
+    .click();
+  const back = page.getByRole("button", { name: "上一周", exact: true });
+  for (let i = 0; i < 5; i++) await back.click();
+  const record = page.locator(".calendar-trace");
+  await expect(record).toContainText("+100");
+  expect(historyQueries.at(-1)?.get("id")).toBe("gt.old-099");
+  for (const query of historyQueries) {
+    expect(query.get("user_id")).toBe("eq." + userId);
+    expect(query.get("status")).toBe("eq.done");
+    expect(query.get("limit")).toBe("101");
+    expect(query.get("or")).toContain("execution->calendarHistory.cs.");
+  }
+  await record.locator("button").first().click();
+  await expect(
+    page.getByRole("dialog").getByText("历史复习 100", { exact: true }),
+  ).toBeVisible();
+  expect(writes).toHaveLength(0);
+  const invalid = await page.request.get(
+    origin +
+      "/api/workspace/data?kind=calendar-history&first=" +
+      day +
+      "&days=43",
+    { headers: { "x-flowday-account": userId } },
+  );
+  expect(invalid.status()).toBe(400);
+});
 
 test("同一设备切换账号，任务编号相同也不能看到对方的本机照片或开关", async ({
   page,
@@ -325,7 +431,7 @@ test("云端回执延迟时连续勾选、取消和新增，位置稳定且只�
 test("手机排程上传中可继续拖入、移动、拉伸和拖出，回执不打断手势或撤销", async ({
   context,
   page,
-  cloudServer: { origin, cloud, writes },
+  cloudServer: { origin, cloud, writes, historyQueries },
 }) => {
   const now = new Date(2030, 0, 8, 8);
   Object.assign(cloud, seedState(now));
@@ -411,6 +517,7 @@ test("手机排程上传中可继续拖入、移动、拉伸和拖出，回执�
   await expect(block("09:15–10:15")).toBeVisible();
   await expect(page.locator(".sync-label")).toHaveText("云端已同步");
   expect(cloud.blocks).toMatchObject([{ taskId: "t1", start: 555, end: 615 }]);
+  expect(historyQueries).toHaveLength(1);
 });
 
 test("首次回执丢失后刷新，同一笔重试不重复记录，后续取消仍能保存", async ({

@@ -28,6 +28,7 @@ import {
 import { addDays, parseDay } from "@/modules/planning/calendar";
 import { DoodlePad } from "./doodle-pad";
 import { FootprintCard, type Footprint } from "./footprint-card";
+import { paintLandscape } from "./footprint-landscape";
 import { DurationText } from "./workspace/duration-text";
 import "./review-journal.css";
 type Review = AppState["reviews"][number];
@@ -37,6 +38,17 @@ const moods = [
   { emoji: "☀", label: "状态不错" },
 ];
 const periodIcons = [BookOpen, Sunrise, Sun, Moon];
+function PeriodLandscape({ period }: { period: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const context = canvas.current?.getContext("2d");
+    if (!context) return;
+    context.setTransform(2, 0, 0, 2, 0, 0);
+    paintLandscape(context, 210, period);
+  }, [period]);
+  return <canvas ref={canvas} width={1200} height={420} aria-hidden />;
+}
+
 export function ReviewJournal({
   state,
   cloud = false,
@@ -238,6 +250,7 @@ export function ReviewJournal({
     repeatCompleted: report.repeatCompleted,
     habitGoals: report.habitGoals,
     repeatSkipped: report.repeatSkipped,
+    periods: report.periods,
   };
   const periods = report?.periods ?? [];
   const selected = periods[period - 1] ?? report;
@@ -392,10 +405,20 @@ export function ReviewJournal({
         </section>
         <aside>
           <section className="panel journal-summary">
-            <h2>
-              <PeriodIcon key={period} size={20} aria-hidden />
-              {date === today ? "今日足迹" : "当日足迹"}
-            </h2>
+            <div className="journal-landscape" data-period={period}>
+              <PeriodLandscape key={period} period={period} />
+              <h2>
+                <PeriodIcon key={period} size={19} aria-hidden />
+                {date === today ? "今日足迹" : "当日足迹"}
+              </h2>
+              <span>
+                {period
+                  ? ["", "00:00 – 12:00", "12:00 – 18:00", "18:00 – 24:00"][
+                      period
+                    ]
+                  : date.replaceAll("-", ".")}
+              </span>
+            </div>
             {periods.length === 3 && (
               <div
                 className="journal-periods"

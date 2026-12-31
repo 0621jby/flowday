@@ -2,6 +2,7 @@
 import {
   useEffect,
   useMemo,
+  useCallback,
   useRef,
   useState,
   useSyncExternalStore,
@@ -13,6 +14,7 @@ import {
   Bell,
   BookOpen,
   CalendarDays,
+  CalendarRange,
   Check,
   CheckCheck,
   ChevronDown,
@@ -104,6 +106,7 @@ import {
 import {
   type AppState,
   type Task,
+  type FixedTime,
   type Goal,
   localDate,
   uid,
@@ -219,7 +222,18 @@ export function Workspace({
   const [filter, setFilter] = useState("all");
   const [taskOrder, setTaskOrder] = useState<TaskOrder>("time");
   const [query, setQuery] = useState("");
-  const [fixedEventOpen, setFixedEventOpen] = useState(false);
+  const [fixedEditor, setFixedEditor] = useState<FixedTime | "new" | null>(
+    null,
+  );
+  const fixedPreference = "flowday.fold-fixed." + (account?.id ?? "local");
+  const [foldFixed, setFoldFixed] = useState(true);
+  useEffect(() => {
+    try {
+      setFoldFixed(localStorage.getItem(fixedPreference) !== "off");
+    } catch {
+      /* Keep today's default when storage is unavailable. */
+    }
+  }, [fixedPreference]);
   const [seriesEditDate, setSeriesEditDate] = useState<string>();
   const [newDaily, setNewDaily] = useState(false);
   const [editor, setEditor] = useState<Task | "new" | null>(null);
@@ -372,62 +386,101 @@ export function Workspace({
     }),
     [todayTasks],
   );
+  // Keep a checkmark under the pointer for this visit. The original rows
+  // determine placement only. Counts, actions and content use live tasks.
+  const [heldRows, setHeldRows] = useState<{
+    today: Task[];
+    original: Map<string, Task>;
+    heroHeight?: number;
+    heights: Map<string, number>;
+  } | null>(null);
+  const [historyLimit, setHistoryLimit] = useState(15);
+  useEffect(() => {
+    setHeldRows(null);
+    setHistoryLimit(15);
+  }, [view, filter, taskOrder, goalFilter, query, today]);
+  const resetMeasurements = useCallback(() => {
+    setHeldRows(
+      (rows) => rows && { ...rows, heights: new Map(), heroHeight: undefined },
+    );
+  }, []);
+  useEffect(() => {
+    window.addEventListener("resize", resetMeasurements);
+    return () => window.removeEventListener("resize", resetMeasurements);
+  }, [resetMeasurements]);
   const visibleTasks = useMemo(() => {
     if (view !== "tasks" || !state) return [];
     const series = visibleSeriesIds(state.tasks, today);
     const search = query.trim().toLowerCase();
     return orderTasks(
-      state.tasks.filter(
-        (task) =>
-          (task.execution?.recurrence
-            ? filter !== "done" && series.has(task.id)
-            : (filter === "all" ||
-                (filter === "todo"
-                  ? isPending(task)
-                  : task.status === filter)) &&
-              (task.status === "done" ||
-                !task.execution?.occurrence ||
-                task.date === today)) &&
-          (!goalFilter || task.goalId === goalFilter) &&
-          task.title.toLowerCase().includes(search),
-      ),
+      state.tasks
+        .map((task) => {
+          const original = heldRows?.original.get(task.id);
+          return original
+            ? {
+                ...task,
+                status: original.status,
+                completedAt: original.completedAt,
+              }
+            : task;
+        })
+        .filter(
+          (task) =>
+            (task.execution?.recurrence
+              ? filter !== "done" && series.has(task.id)
+              : (filter === "all" ||
+                  (filter === "todo"
+                    ? isPending(task)
+                    : task.status === filter)) &&
+                (task.status === "done" ||
+                  !task.execution?.occurrence ||
+                  task.date === today)) &&
+            (!goalFilter || task.goalId === goalFilter) &&
+            task.title.toLowerCase().includes(search),
+        ),
       taskOrder,
     );
-  }, [state, today, view, filter, goalFilter, query, taskOrder]);
+  }, [state, today, view, filter, goalFilter, query, taskOrder, heldRows]);
   const taskSections = useMemo(
     () => taskGroups(visibleTasks, taskOrder, today),
     [visibleTasks, taskOrder, today],
   );
-  // Keep the target under the pointer while checking several items. Only
-  // grouping/filtering waits for a pause, never the checkmark or the counts.
-  const [heldRows, setHeldRows] = useState<{
-    today: Task[];
-    sections: typeof taskSections;
-    heroHeight?: number;
-    heights: Map<string, number>;
-  } | null>(null);
-  useEffect(() => {
-    if (!heldRows) return;
-    const timer = window.setTimeout(() => setHeldRows(null), 600);
-    return () => window.clearTimeout(timer);
-  }, [heldRows]);
-  useEffect(() => {
-    setHeldRows(null);
-  }, [view, filter, taskOrder, goalFilter, query, today, editor]);
   const currentRows = useMemo(
     () =>
       heldRows &&
       new Map([...(tasks ?? []), ...todayTasks].map((t) => [t.id, t])),
     [heldRows, tasks, todayTasks],
   );
-  const shownSections = heldRows?.sections ?? taskSections;
+  const shownToday = useMemo(() => {
+    if (!heldRows || !currentRows || view !== "today") return todayTasks;
+    const current = new Map(todayTasks.map((t) => [t.id, t]));
+    const ordered: Task[] = [];
+    for (const row of heldRows.today) {
+      const live = current.get(row.id);
+      const original = heldRows.original.get(row.id);
+      if (
+        original &&
+        currentRows.has(row.id) &&
+        (live || currentRows.get(row.id)?.status === "done")
+      )
+        ordered.push(original);
+      else if (live) ordered.push(live);
+      current.delete(row.id);
+    }
+    return ordered.concat([...current.values()]);
+  }, [heldRows, currentRows, todayTasks, view]);
   const goalsById = useMemo(
     () => new Map(state?.goals.map((g) => [g.id, g])),
     [state?.goals],
   );
   const timesByTask = useMemo(() => {
     const times = new Map<string, string[]>();
-    for (const block of [...(blocks ?? [])]
+    const completedSlots = doneToday.flatMap((task) =>
+      (task.execution?.calendarHistory ?? [])
+        .filter((s) => !s.moved && s.date === today)
+        .map((slot) => ({ ...slot, taskId: task.id })),
+    );
+    for (const block of [...(blocks ?? []), ...completedSlots]
       .filter((b) => b.date === today)
       .sort((a, b) => a.start - b.start)) {
       const ranges = times.get(block.taskId) ?? [];
@@ -435,7 +488,7 @@ export function Workspace({
       times.set(block.taskId, ranges);
     }
     return times;
-  }, [blocks, today]);
+  }, [blocks, today, doneToday]);
   const updateBlocked =
     saving || !!pending || taskDrafts.length > 0 || !!state?.session?.running;
   if (!ready)
@@ -547,7 +600,6 @@ export function Workspace({
     );
   }
   async function quickAdd(input: ReturnType<typeof parseQuickTaskInput>) {
-    setHeldRows(null);
     const id = uid();
     const task: Task = {
       id,
@@ -564,6 +616,23 @@ export function Workspace({
         execution: { recurrence: { ...input.repeat, seriesId: id } },
       }),
     };
+    if (input.start !== undefined) {
+      const start = input.start;
+      return commitFast(
+        (workspace) =>
+          applyCalendarChange(
+            { ...workspace, tasks: [...workspace.tasks, task] },
+            {
+              type: "schedule",
+              taskId: id,
+              date: task.date,
+              start,
+              end: start + task.minutes,
+            },
+          ),
+        "任务已加入计划日历",
+      );
+    }
     if (account && !navigator.onLine) return queueTask(task);
     return commitFast(
       (workspace) => ({ ...workspace, tasks: [...workspace.tasks, task] }),
@@ -642,6 +711,8 @@ export function Workspace({
     setAiRequest({ mode: "ask" });
   }
   function navigate(next: View) {
+    if (next === "plan" && view !== "plan")
+      window.scrollTo({ top: 0, behavior: "instant" });
     if (next === "review") setReviewOpened(true);
     if (next === "tasks") setFilter("todo");
     if (next === "today") setFilter("all");
@@ -663,8 +734,11 @@ export function Workspace({
         style={{ height: heldRows?.heights.get(task.id) }}
       >
         {task.execution?.recurrence ? (
-          <span aria-hidden="true" className="task-check repeat-symbol">
-            ↻
+          <span
+            className="task-check repeat-symbol"
+            title="重复计划，点击标题编辑规则"
+          >
+            <CalendarRange size={17} aria-hidden />
           </span>
         ) : (
           <button
@@ -681,8 +755,8 @@ export function Workspace({
                   ?.querySelector(".focus-hero")
                   ?.getBoundingClientRect().height;
               setHeldRows({
-                today: heldRows?.today ?? todayTasks,
-                sections: shownSections,
+                today: shownToday,
+                original: new Map(heldRows?.original).set(row.id, row),
                 heights: new Map(heldRows?.heights).set(task.id, rowHeight),
                 heroHeight,
               });
@@ -719,9 +793,12 @@ export function Workspace({
                 ? `${schedule[0]}${schedule.length > 1 ? " +" + (schedule.length - 1) : ""}`
                 : `${task.minutes} 分钟`}
             </span>
-            {!compact && task.date && task.date !== today && (
-              <time dateTime={task.date}>{task.date}</time>
-            )}
+            {!compact &&
+              task.date &&
+              task.date !== today &&
+              (!task.execution?.recurrence || task.date > today) && (
+                <time dateTime={task.date}>{task.date}</time>
+              )}
             {task.execution?.dueDate &&
               task.execution.dueDate !== task.date && (
                 <span>{task.execution.dueDate} 截止</span>
@@ -731,7 +808,7 @@ export function Workspace({
               (phase !== "pending" && phase !== "done")) && (
               <small data-phase={phase}>
                 {task.execution?.recurrence
-                  ? repeatLabel(task.execution.recurrence)
+                  ? repeatLabel(task.execution.recurrence) + "重复"
                   : task.execution?.occurrence
                     ? task.status === "done"
                       ? "已打卡"
@@ -1198,7 +1275,9 @@ export function Workspace({
                 state={state}
                 now={now}
                 today={today}
-                todayTasks={heldRows?.today ?? todayTasks}
+                displayRows={shownToday}
+                foldFixed={foldFixed}
+                onEditFixed={setFixedEditor}
                 heroHeight={heldRows?.heroHeight}
                 pendingToday={pendingToday}
                 doneToday={doneToday}
@@ -1221,7 +1300,7 @@ export function Workspace({
                 openNewTask={openNewTask}
                 startTask={startTask}
                 renderTask={(task) => renderTaskRow(task, true)}
-                onPlan={() => setView("plan")}
+                onPlan={() => navigate("plan")}
                 onReview={() => navigate("review")}
                 onGoals={() => setView("goals")}
                 onGoalTasks={(id) => {
@@ -1303,18 +1382,53 @@ export function Workspace({
                       <option value="priority">按优先级</option>
                     </select>
                   </div>
-                  {shownSections.map((section) => (
-                    <div className="task-section" key={section.label}>
-                      {shownSections.length > 1 && (
-                        <h2>
-                          {section.label}
-                          <span>{section.tasks.length}</span>
-                        </h2>
-                      )}
-                      {section.tasks.map((task) => renderTaskRow(task))}
-                    </div>
-                  ))}
-                  {!shownSections.length && (
+                  {taskSections.map((section) => {
+                    const completed = section.label === "已完成";
+                    const count = section.tasks.length;
+                    if (
+                      completed &&
+                      filter === "all" &&
+                      !goalFilter &&
+                      !query.trim()
+                    )
+                      return (
+                        <button
+                          className="completed-archive"
+                          key={section.label}
+                          type="button"
+                          onClick={() => setFilter("done")}
+                        >
+                          <CheckCheck size={17} /> 查看已完成{" "}
+                          <span>{count}</span>
+                          <ChevronRight size={16} />
+                        </button>
+                      );
+                    return (
+                      <div className="task-section" key={section.label}>
+                        {taskSections.length > 1 && (
+                          <h2>
+                            {section.label}
+                            <span>{count}</span>
+                          </h2>
+                        )}
+                        {(completed
+                          ? section.tasks.slice(0, historyLimit)
+                          : section.tasks
+                        ).map((task) => renderTaskRow(task))}
+                        {completed && count > historyLimit && (
+                          <button
+                            type="button"
+                            className="completed-archive"
+                            onClick={() => setHistoryLimit((n) => n + 15)}
+                          >
+                            查看更多已完成任务（还有 {count - historyLimit} 项）
+                            <ChevronDown size={16} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {!taskSections.length && (
                     <WorkspaceEmpty
                       title="没有找到任务"
                       detail="试试其他关键词，或者添加一件新的小事。"
@@ -1323,46 +1437,58 @@ export function Workspace({
                 </section>
               </>
             )}
-            {account && view === "tasks" && filter !== "todo" && (
-              <section className="panel cloud-panel">
-                <h2>已完成任务历史</h2>
-                <HistoryList<Task>
-                  account={account}
-                  key={goalFilter ?? "all"}
-                  kind="tasks"
-                  goal={goalFilter ?? undefined}
-                  revision={state.revision}
-                  render={(task, loadedRevision) => (
-                    <>
-                      <span>
-                        {task.title} · {task.completedAt?.slice(0, 10)}
-                      </span>{" "}
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => {
-                          if (hydrate({ tasks: [task] }, loadedRevision))
-                            setEditor(task);
-                          else
-                            setError(
-                              "历史结果已过期，请刷新历史记录后再打开。",
-                            );
-                        }}
-                      >
-                        查看详情
-                      </button>
-                    </>
-                  )}
-                />
-              </section>
-            )}
+            {account &&
+              view === "tasks" &&
+              filter === "done" &&
+              !query.trim() && (
+                <section className="panel cloud-panel">
+                  <h2>已完成任务历史</h2>
+                  <HistoryList<Task>
+                    account={account}
+                    key={goalFilter ?? "all"}
+                    kind="tasks"
+                    goal={goalFilter ?? undefined}
+                    revision={state.revision}
+                    render={(task, loadedRevision) => (
+                      <>
+                        <span>
+                          {task.title} · {task.completedAt?.slice(0, 10)}
+                        </span>{" "}
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => {
+                            if (hydrate({ tasks: [task] }, loadedRevision))
+                              setEditor(task);
+                            else
+                              setError(
+                                "历史结果已过期，请刷新历史记录后再打开。",
+                              );
+                          }}
+                        >
+                          查看详情
+                        </button>
+                      </>
+                    )}
+                  />
+                </section>
+              )}
             {view === "plan" && (
               <PlanningCalendar
                 state={calendarState ?? state}
-                accountMode={!!account}
+                account={account}
                 update={updateCalendar}
                 onAdd={(date) => openNewTask(date)}
                 onEditTask={(task) => {
+                  if (
+                    account &&
+                    task.status === "done" &&
+                    !state.tasks.some((t) => t.id === task.id) &&
+                    !hydrate({ tasks: [task] }, state.revision)
+                  ) {
+                    notify("同步状态已变化，请重新打开这条记录");
+                    return;
+                  }
                   setSeriesEditDate(undefined);
                   setEditor(task);
                 }}
@@ -1501,6 +1627,25 @@ export function Workspace({
                 />
                 <section className="panel integration-panel">
                   <ThemeControl />
+                  <label className="fold-fixed-control">
+                    <input
+                      type="checkbox"
+                      checked={foldFixed}
+                      onChange={(event) => {
+                        const next = event.currentTarget.checked;
+                        setFoldFixed(next);
+                        try {
+                          localStorage.setItem(
+                            fixedPreference,
+                            next ? "on" : "off",
+                          );
+                        } catch {
+                          notify("浏览器无法保存偏好，本次设置仍然生效。");
+                        }
+                      }}
+                    />{" "}
+                    今日固定时间段达到 3 条时自动收起
+                  </label>
                 </section>
                 <PhotoSettings tasks={state.tasks} />
                 <SettingsForm
@@ -1607,14 +1752,17 @@ export function Workspace({
             />
           </Modal>
         )}
-        {fixedEventOpen && (
-          <Modal title="添加日程事件" onClose={() => setFixedEventOpen(false)}>
+        {fixedEditor && (
+          <Modal
+            title={fixedEditor === "new" ? "添加日程事件" : "编辑固定日程"}
+            onClose={() => setFixedEditor(null)}
+          >
             <FixedTimeSettings
-              date={newTask.date}
+              date={fixedEditor === "new" ? newTask.date : today}
               entries={state.fixedTimes ?? []}
               update={(change) => updateFast(change)}
-              createOnly
-              onClose={() => setFixedEventOpen(false)}
+              single={fixedEditor}
+              onClose={() => setFixedEditor(null)}
             />
           </Modal>
         )}
@@ -1637,7 +1785,7 @@ export function Workspace({
                 className="text-button"
                 onClick={() => {
                   setEditor(null);
-                  setFixedEventOpen(true);
+                  setFixedEditor("new");
                 }}
               >
                 添加日程事件
@@ -1749,8 +1897,10 @@ export function Workspace({
                       ? "新任务已添加"
                       : "任务已保存，时间安排已保留",
                   )
-                )
+                ) {
+                  resetMeasurements();
                   setEditor(null);
+                }
               }}
               onDelete={
                 editor !== "new" &&

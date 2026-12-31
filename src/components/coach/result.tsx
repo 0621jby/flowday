@@ -10,6 +10,7 @@ import type { CoachResult } from "./use-coach";
 
 export function Result({
   state,
+  titles,
   result,
   onEdit,
   onBack,
@@ -18,6 +19,7 @@ export function Result({
   error,
 }: {
   state: AppState;
+  titles: ReadonlySet<string>;
   result: CoachResult;
   onEdit: (result: CoachResult) => void;
   onBack: () => void;
@@ -70,7 +72,7 @@ export function Result({
       >
         <ChevronLeft size={16} /> 修改要求
       </button>
-      <Advice preview={preview} />
+      <Advice preview={preview} titles={titles} />
       {(preview.mode !== "rules" || proposal.taskAction) && (
         <>
           <h3>预计影响</h3>

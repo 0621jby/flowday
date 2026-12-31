@@ -472,6 +472,21 @@ body::before {
   gap: 6px;
   padding-top: 8px;
 }
+.quick-schedule-title {
+  align-self: center;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.quick-hint {
+  margin: 6px 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.quick-hint[role="alert"] {
+  color: light-dark(#914427, #ffb99d);
+}
 .quick-task-fields button {
   display: inline-flex;
   align-items: center;

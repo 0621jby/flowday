@@ -1,7 +1,7 @@
 import { localDate, type AppState, type Task } from "../core/model";
 
-// Split appointments may refer to the same task more than once. Once complete,
-// its history belongs to the actual completion day, just like CalendarCompleted.
+// Count a task once per day. A time record stays on its planned date,
+// while the completion itself belongs to the actual completion date.
 export function calendarTasksByDay(
   tasks: readonly Task[],
   blocks: AppState["blocks"],
@@ -15,7 +15,10 @@ export function calendarTasksByDay(
     bucket.set(task.id, task);
   };
   for (const task of tasks) {
-    if (task.execution?.recurrence || task.execution?.abandonedAt) continue;
+    if (task.execution?.recurrence) continue;
+    for (const slot of task.execution?.calendarHistory ?? [])
+      add(slot.date, task);
+    if (task.execution?.abandonedAt) continue;
     if (task.status === "done") {
       add(
         task.completedAt ? localDate(new Date(task.completedAt)) : task.date,
